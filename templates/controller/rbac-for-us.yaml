@@ -25,7 +25,7 @@ release then fails to render.) */ -}}
     (dict "apiGroups" (list "") "resources" (list "events") "verbs" (list "create" "patch"))
     (dict "apiGroups" (list "events.k8s.io") "resources" (list "events") "verbs" (list "create" "patch"))
     (dict "apiGroups" (list "coordination.k8s.io") "resources" (list "leases") "verbs" (list "get" "watch" "list" "delete" "update" "create"))
-    (dict "apiGroups" (list "") "resources" (list "configmaps") "resourceNames" (list "tlshd-conf") "verbs" (list "get"))
+    (dict "apiGroups" (list "") "resources" (list "configmaps") "resourceNames" (list "tlshd-conf" "tlshd-handover") "verbs" (list "get"))
   )
   "clusterRoleRules" (list
     (dict "apiGroups" (list "storage.deckhouse.io") "resources" (list "nfsstorageclasses" "nfsstorageclasses/status") "verbs" (list "get" "list" "create" "watch" "update"))
@@ -35,6 +35,7 @@ release then fails to render.) */ -}}
     (dict "apiGroups" (list "snapshot.storage.k8s.io") "resources" (list "volumesnapshotclasses") "verbs" (list "create" "delete" "list" "get" "watch" "update"))
     (dict "apiGroups" (list "") "resources" (list "persistentvolumeclaims" "pods" "namespaces") "verbs" (list "get" "list" "watch"))
     (dict "apiGroups" (list "") "resources" (list "nodes") "verbs" (list "get" "list" "watch" "update"))
+    (dict "apiGroups" (list "storage-foundation.deckhouse.io") "resources" (list "kerneltrustedcas") "verbs" (list "get" "list" "create" "update" "delete"))
   )
 }}
 {{ include "helm_lib_module_controller_rbac" (list . $rbacConfig) }}

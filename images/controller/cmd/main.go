@@ -28,6 +28,7 @@ import (
 	extv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	apiruntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/dynamic"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -131,6 +132,18 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("successfully created kubernetes manager")
+
+	dynamicClient, err := dynamic.NewForConfig(kConfig)
+	if err != nil {
+		log.Error("unable to create dynamic client", logger.Err(err))
+		os.Exit(1)
+	}
+	if err = mgr.Add(controller.RunTrustedCAPublisher(
+		mgr.GetAPIReader(), dynamicClient, cfgParams.ControllerNamespace, baseLog,
+	)); err != nil {
+		log.Error(fmt.Sprintf("unable to add %s", controller.TrustedCAPublisherName), logger.Err(err))
+		os.Exit(1)
+	}
 
 	if _, err = controller.RunNFSStorageClassWatcherController(mgr, *cfgParams, baseLog.Named(controller.NFSStorageClassCtrlName)); err != nil {
 		log.Error(fmt.Sprintf("unable to run %s", controller.NFSStorageClassCtrlName), logger.Err(err))

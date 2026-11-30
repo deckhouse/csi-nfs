@@ -43,6 +43,35 @@ type Opt struct {
 	Mode        string
 }
 
+const tlshdLockPath = "/run/lock/deckhouse-tlshd.lock"
+
+func acquireProcessLock(path string, nonBlocking bool) (*os.File, bool, error) {
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, fmt.Errorf("opening process lock: %w", err)
+	}
+
+	operation := syscall.LOCK_EX
+	if nonBlocking {
+		operation |= syscall.LOCK_NB
+	}
+	if err := syscall.Flock(int(lock.Fd()), operation); err != nil {
+		_ = lock.Close()
+		if nonBlocking && errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("acquiring process lock: %w", err)
+	}
+
+	_, _, errno := syscall.Syscall(syscall.SYS_FCNTL, lock.Fd(), syscall.F_SETFD, 0)
+	if errno != 0 {
+		_ = lock.Close()
+		return nil, false, fmt.Errorf("preserving process lock across exec: %w", errno)
+	}
+
+	return lock, true, nil
+}
+
 func (o *Opt) Parse() {
 	var rootCmd = &cobra.Command{
 		RunE: func(_ *cobra.Command, _ []string) error {
@@ -105,6 +134,16 @@ func main() {
 	opt.Parse()
 
 	log.Info(fmt.Sprintf("Launch in %s mode", opt.Mode))
+	log.Info(fmt.Sprintf("Waiting for the host process lock %s", tlshdLockPath))
+	lock, acquired, err := acquireProcessLock(tlshdLockPath, opt.Mode == "init-containers")
+	if err != nil {
+		log.Fatal("Unable to acquire the host process lock", logger.Err(err))
+	}
+	if !acquired {
+		log.Info("Another tlshd process holds the host process lock; skipping the duplicate handshake service check")
+		return
+	}
+	log.Info(fmt.Sprintf("Acquired the host process lock %s", tlshdLockPath))
 
 	path := "/usr/bin/tlshd"
 	args := []string{"-s"}
@@ -119,6 +158,7 @@ func main() {
 		// Perform the execve system call to replace the current process
 		err := syscall.Exec(path, append([]string{path}, args...), env)
 		if err != nil {
+			_ = lock.Close()
 			log.Fatal(fmt.Sprintf("Error executing exec for %s", path), logger.Err(err))
 		}
 	}
@@ -140,6 +180,7 @@ func main() {
 
 	err = cmd.Start()
 	if err != nil {
+		_ = lock.Close()
 		log.Fatal("Failed to start the command", logger.Err(err))
 	}
 	log.Info(fmt.Sprintf("Process started with PID: %d", cmd.Process.Pid))
@@ -174,6 +215,7 @@ func main() {
 	case err := <-done: // Process finished on its own
 		if err != nil {
 			cancel()
+			_ = lock.Close()
 			log.Fatal("Process exited with an error", logger.Err(err))
 		}
 
@@ -187,4 +229,5 @@ func main() {
 		log.Info(fmt.Sprintf("Received signal: %v", sig))
 		terminateProcessGracefully(log, cmd, done)
 	}
+	_ = lock.Close()
 }

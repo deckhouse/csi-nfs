@@ -1,0 +1,25 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tlshd-handover
+  namespace: d8-{{ .Chart.Name }}
+  {{- include "helm_lib_module_labels" (list .) | nindent 2 }}
+data:
+  protocolVersion: "1"
+  desiredOwner: csi-nfs
+{{- $cert := include "csi_nfs_client_cert" . }}
+{{- $key := include "csi_nfs_client_key" . }}
+{{- if and $cert $key }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: tlshd-client-identity
+  namespace: d8-{{ .Chart.Name }}
+  {{- include "helm_lib_module_labels" (list .) | nindent 2 }}
+type: kubernetes.io/tls
+data:
+  tls.crt: {{ $cert | b64enc }}
+  tls.key: {{ $key | b64enc }}
+{{- end }}

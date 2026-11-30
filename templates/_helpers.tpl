@@ -19,7 +19,8 @@ tlsParameters.mtls when both its certificate and key are set, the one the hook i
 otherwise. Each helper renders PEM text, empty when there is nothing to render.
 */ -}}
 {{- define "csi_nfs_client_cert" -}}
-{{- $mtls := .Values.csiNfs.tlsParameters.mtls | default dict -}}
+{{- $tlsParameters := .Values.csiNfs.tlsParameters | default dict -}}
+{{- $mtls := get $tlsParameters "mtls" | default dict -}}
 {{- if and $mtls.clientCert $mtls.clientKey -}}
 {{- $mtls.clientCert | b64dec -}}
 {{- else -}}
@@ -28,7 +29,8 @@ otherwise. Each helper renders PEM text, empty when there is nothing to render.
 {{- end -}}
 
 {{- define "csi_nfs_client_key" -}}
-{{- $mtls := .Values.csiNfs.tlsParameters.mtls | default dict -}}
+{{- $tlsParameters := .Values.csiNfs.tlsParameters | default dict -}}
+{{- $mtls := get $tlsParameters "mtls" | default dict -}}
 {{- if and $mtls.clientCert $mtls.clientKey -}}
 {{- $mtls.clientKey | b64dec -}}
 {{- else -}}
@@ -37,7 +39,8 @@ otherwise. Each helper renders PEM text, empty when there is nothing to render.
 {{- end -}}
 
 {{- define "csi_nfs_client_ca" -}}
-{{- $mtls := .Values.csiNfs.tlsParameters.mtls | default dict -}}
+{{- $tlsParameters := .Values.csiNfs.tlsParameters | default dict -}}
+{{- $mtls := get $tlsParameters "mtls" | default dict -}}
 {{- if and $mtls.clientCert $mtls.clientKey -}}
 {{- if $mtls.clientCA }}{{ $mtls.clientCA | b64dec }}{{ end -}}
 {{- else -}}

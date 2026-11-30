@@ -51,6 +51,9 @@
     readOnlyRootFilesystem: true
     capabilities:
       drop: ["ALL"]
+  volumeMounts:
+    - name: host-tlshd-lock
+      mountPath: /run/lock
 {{- end }}
 {{- end }}
 {{- end }}
@@ -77,6 +80,10 @@
   hostPath:
     path: /lib/modules
     type: Directory
+- name: host-tlshd-lock
+  hostPath:
+    path: /run/lock
+    type: DirectoryOrCreate
 {{- end }}
 {{- end }}
 {{- end }}
@@ -101,6 +108,8 @@
     requests:
       {{- include "helm_lib_module_ephemeral_storage_only_logs" . | nindent 6 }}    
   volumeMounts:
+    - name: host-tlshd-lock
+      mountPath: /run/lock
     - name: cm-tlshd-conf
       mountPath: /etc/tlshd.conf
       subPath: tlshd.conf
