@@ -40,6 +40,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/deckhouse/csi-nfs/api/v1alpha1"
+	"github.com/deckhouse/csi-nfs/images/csi-nfs-scheduler-extender/pkg/cachescope"
 	"github.com/deckhouse/csi-nfs/images/csi-nfs-scheduler-extender/pkg/kubutils"
 	"github.com/deckhouse/csi-nfs/images/csi-nfs-scheduler-extender/pkg/scheduler"
 	"github.com/deckhouse/sds-common-lib/logger"
@@ -160,7 +161,10 @@ func subMain(ctx context.Context) error {
 
 	managerOpts := manager.Options{
 		Scheme: scheme,
-		Cache:  cache.Options{DefaultTransform: cache.TransformStripManagedFields()},
+		Cache: cache.Options{
+			DefaultTransform: cache.TransformStripManagedFields(),
+			ByObject:         cachescope.ByObject(),
+		},
 		Client: client.Options{
 			Cache: &client.CacheOptions{
 				DisableFor: []client.Object{&corev1.PersistentVolume{}},
