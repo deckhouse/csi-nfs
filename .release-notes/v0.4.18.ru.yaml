@@ -1,0 +1,24 @@
+date: "2026-11-26"
+
+summary: "Новый алерт срабатывает на `NFSStorageClass` не в состоянии `Ready`, алерты модуля получают новые имена с префиксом `D8CsiNfs`, поля `status.phase` и `status.reason` устарели, а из логов контроллера больше не пропадают сообщения controller-runtime."
+
+highlights:
+  - "Алерт `D8CsiNfsStorageClassNotReady` срабатывает, если `NFSStorageClass` не в состоянии `Ready` 15 минут."
+  - "Алерты о TLS-сертификатах и `StorageClassDoesNotMatchTheSettingsInModuleConfigCsiNfs` получают новые имена с префиксом `D8CsiNfs`; старые имена срабатывают до следующего минорного релиза, поэтому обновите заглушки (silences) и маршруты (см. «Рекомендации по обновлению»)."
+  - "Поля `status.phase` и `status.reason` у `NFSStorageClass` устарели: читайте `.status.conditions`."
+
+new_features:
+  - "Алерт `D8CsiNfsStorageClassNotReady` срабатывает, если условие `Ready` у `NFSStorageClass` не равно `True` 15 минут. Он строится на новой метрике контроллера `csi_nfs_resource_ready` и ссылается на новый раздел FAQ об условиях и причинах в статусе."
+
+improvements:
+  - "`kubectl get` показывает причину условия `Ready` у `NFSStorageClass`. Ресурс входит в категории `d8-storage` и `d8-storage-classes`, поэтому `kubectl get d8-storage-classes` выводит классы всех модулей хранения."
+  - "`csi-nfs-scheduler-extender` держит в памяти меньше: от каждого PersistentVolumeClaim в кеше остаются только имя, аннотации провиженера, имя StorageClass и имя тома, от StorageClass — только провиженер, от Node — только имя и метки. Обе реплики по-прежнему отвечают kube-scheduler из своего кеша, решения о размещении подов не меняются."
+
+fixes:
+  - "В логах контейнера `controller` и контейнера `root-squash-probe` пода CSI-контроллера больше не появляется сообщение `[controller-runtime] log.SetLogger(...) was never called; logs will not be displayed` со стеком вызовов. Сообщения кеша controller-runtime и клиента Kubernetes внутри них, например `Failed to watch`, когда не удаётся получить список ресурсов, раньше отбрасывались; теперь они пишутся в лог контейнера в том же формате, что и остальные его сообщения."
+  - "Контейнер `webhooks` больше не отбрасывает внутренние сообщения controller-runtime и клиента Kubernetes, например предупреждения API, а пишет их в свой лог в том же формате, что и остальные его сообщения."
+
+upgrade_notes:
+  - "Колонка `Phase` у `NFSStorageClass` выводится только в `kubectl get -o wide`, а в колонке `Reason` теперь причина условия `Ready`, а не `status.reason`. Скриптам, которые разбирают колонки, нужно читать `.status.conditions`."
+  - "Алерты `CsiNfsTLSCertificateExpiringSoon`, `CsiNfsTLSCertificateExpired`, `CsiNfsTLSCertificateNotYetValid` и `StorageClassDoesNotMatchTheSettingsInModuleConfigCsiNfs` устарели и будут удалены в следующем минорном релизе. Их заменяют `D8CsiNfsTLSCertificateExpiringSoon`, `D8CsiNfsTLSCertificateExpired`, `D8CsiNfsTLSCertificateNotYetValid` и `D8CsiNfsStorageClassDoesNotMatchTheSettingsInModuleConfig`, которые срабатывают при тех же условиях; пока старые имена не удалены, срабатывают оба. Обновите заглушки (silences) и маршруты, которые выбирают старые имена."
+  - "`status.phase` и `status.reason` у `NFSStorageClass` устарели. `phase` вычисляется из условия `Ready` (`Created`, пока оно `True`, `Failed`, пока `False`) и отсутствует, пока `Ready` равно `Unknown`; `reason` повторяет сообщение `Ready`, поэтому при успехе больше не пустой. Читайте `.status.conditions`: в следующей версии API поля `phase` не будет."
