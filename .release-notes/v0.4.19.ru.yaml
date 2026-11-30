@@ -1,0 +1,15 @@
+date: "2026-11-30"
+
+summary: "csi-nfs публикует свои доверенные CA для storage-foundation и держит по одному `tlshd` на узле — это подготовка к передаче сервиса TLS-рукопожатий ядра в storage-foundation."
+
+highlights:
+  - "С storage-foundation v1.2.0 и новее csi-nfs публикует CA из `tlsParameters.ca` своего ModuleConfig и из `spec.tlsParameters.ca` каждого `NFSStorageClass` как объекты `KernelTrustedCA`, оставаясь владельцем `tlshd`; storage-foundation при этом остаётся пассивным."
+
+new_features:
+  - "csi-nfs поддерживает объекты `KernelTrustedCA` `csi-nfs-module` и `csi-nfs-nsc-<имя класса>` в соответствии с `tlsParameters.ca` ModuleConfig `csi-nfs` и `spec.tlsParameters.ca` каждого `NFSStorageClass` и удаляет их, когда CA убран. Без API `KernelTrustedCA` из storage-foundation ничего не публикуется, и модуль работает как раньше."
+
+improvements:
+  - "`tlshd` из csi-nfs берёт блокировку на хосте `/run/lock/deckhouse-tlshd.lock`, поэтому рукопожатия ядра на узле обслуживает только один `tlshd`, в том числе во время передачи сервиса в storage-foundation и отката обратно. Контроллер, перезапущенный на узле, где блокировку уже держит `tlshd` из csi-node, больше её не ждёт и создаёт тома как обычно."
+
+upgrade_notes:
+  - "Ничего делать не нужно. Существующие обычные, TLS- и mTLS-монтирования сохраняются, csi-nfs продолжает запускать `tlshd` с любой версией storage-foundation. Следующий релиз csi-nfs передаст `tlshd` в storage-foundation и потребует storage-foundation v1.2.0 или новее; этот релиз — версия для отката с него."

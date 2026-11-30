@@ -1,0 +1,15 @@
+date: "2026-11-30"
+
+summary: "csi-nfs publishes its trusted CAs to storage-foundation and keeps one `tlshd` per node, preparing the handover of the kernel TLS handshake service to storage-foundation."
+
+highlights:
+  - "With storage-foundation v1.2.0 or later, csi-nfs publishes the CA of `tlsParameters.ca` in its ModuleConfig and of `spec.tlsParameters.ca` of every `NFSStorageClass` as `KernelTrustedCA` objects, while it stays the owner of `tlshd` and storage-foundation stays passive."
+
+new_features:
+  - "csi-nfs keeps the `KernelTrustedCA` objects `csi-nfs-module` and `csi-nfs-nsc-<class name>` in step with `tlsParameters.ca` of the `csi-nfs` ModuleConfig and with `spec.tlsParameters.ca` of every `NFSStorageClass`, and deletes them when the CA is removed. Without the `KernelTrustedCA` API of storage-foundation nothing is published, and the module works as before."
+
+improvements:
+  - "The `tlshd` of csi-nfs takes a host lock at `/run/lock/deckhouse-tlshd.lock`, so only one `tlshd` serves the kernel handshakes of a node, including during the handover to storage-foundation and a rollback from it. A controller that restarts on a node where `tlshd` of csi-node already holds the lock no longer waits for it and provisions volumes as usual."
+
+upgrade_notes:
+  - "Nothing to do. Existing plain, TLS and mTLS mounts are kept, and csi-nfs keeps running `tlshd` with either storage-foundation version. A later csi-nfs release will hand `tlshd` over to storage-foundation and will require storage-foundation v1.2.0 or later; this release is the version to roll back to from it."
