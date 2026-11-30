@@ -6,11 +6,9 @@ highlights: []
 
 # Optional sections — delete rather than leave empty.
 # new_features: []
-# improvements: []
 # fixes: []
 # security: []
 # breaking: []
-# upgrade_notes: []
 # known_issues: []
 # docs: []
 # dependencies:
@@ -19,3 +17,10 @@ highlights: []
 #     to: "1.1"
 #     changelog_url: "https://..."
 #     notes: "..."
+
+improvements:
+  - "csi-nfs hands the kernel TLS handshake service over to storage-foundation: `csi-node` no longer runs its own `tlshd`, and one `tlshd` of storage-foundation serves the TLS and mTLS mounts of csi-nfs and sds-nfs on every node. Existing mounts are kept, and new mounts start working once the `TLSHandshakeReady` condition of the `storage-foundation` Module is `True`."
+
+upgrade_notes:
+  - "csi-nfs now requires storage-foundation v1.2.0 or later: with an older or disabled storage-foundation the module is not enabled. Update storage-foundation first."
+  - "Roll this release back only to csi-nfs v0.4.19, which takes the handshake service back from storage-foundation without starting a second `tlshd`. A rollback to v0.4.18 or earlier is supported only after csi-nfs v0.4.19 owns `tlshd` again."

@@ -66,7 +66,7 @@ spec:
 
 - Such a class does not need `tlsParameters.ca` in the ModuleConfig.
 - A node has one truststore for all its mounts: it trusts the CA of the module and the CAs of every class together, so a CA of a class adds trust rather than limiting it to that class.
-- A changed CA reaches the nodes without restarting the pods of the module, once kubelet refreshes the `tlshd-conf` ConfigMap, usually within a minute or two.
+- A changed CA is published to `storage-foundation` and reaches its node-wide `tlshd` runtime without restarting the CSI Pods.
 
 ## The client certificate of mTLS
 
@@ -75,7 +75,7 @@ With `mtls: true` the nodes present a client certificate to the NFS server:
 - By default it is a certificate the module issues itself: valid for ten years and renewed half a year before it expires, by the same CA, which is valid for twenty years, so the NFS servers keep trusting the nodes through a renewal. Its CA is in `status.clientCA` of every NFSStorageClass with `mtls: true`, Base64-encoded PEM; the NFS server has to trust it.
 - `tlsParameters.mtls.clientCert` and `clientKey` of the ModuleConfig replace it, both together. With `tlsParameters.mtls.clientCA`, the CA of that certificate, `status.clientCA` carries that CA instead; without it, `status.clientCA` is empty.
 - A node presents the same client certificate on every mount with `mtls`, so every NFS server those classes use has to trust its CA.
-- The key is kept in the Secret `d8-csi-nfs/tlshd-client-key`; a renewed certificate reaches the nodes without restarting the pods of the module.
+- The selected certificate and key are published together in the internal Secret `d8-csi-nfs/tlshd-client-identity`; `storage-foundation` copies only this pair into its runtime snapshot. A renewed certificate reaches the nodes without restarting the CSI Pods.
 
 ## Hardened mount options
 

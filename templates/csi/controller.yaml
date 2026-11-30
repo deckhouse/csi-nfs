@@ -20,42 +20,6 @@
     capabilities:
       drop: ["ALL"]
 {{- end }}
-
-{{- if .Values.csiNfs.internal.featureTLSEnabled }}
-{{- if .Values.csiNfs.internal.tlsCABundle }}
-- name: ktls-enabler
-  image: {{ include "helm_lib_module_image" (list . "kmod") }}
-  command: ["/bin/modprobe", "tls"]
-  imagePullPolicy: IfNotPresent
-  securityContext:
-    privileged: true
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop: ["ALL"]
-  volumeMounts:
-    - name: host-sys
-      mountPath: /sys
-    - name: host-sys-fs-cgroup
-      mountPath: /sys/fs/cgroup
-    - name: host-lib-modules
-      mountPath: /lib/modules
-- name: net-handshake-checker
-  image: {{ include "helm_lib_module_image" (list . "tlshd") }}
-  args: ["--mode=init-containers"]
-  imagePullPolicy: IfNotPresent
-  env:
-    - name: LOG_LEVEL
-      value: {{ include "helm_lib_module_controller_log_level" (list . "csiNfs") | quote }}
-  securityContext:
-    privileged: true
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop: ["ALL"]
-  volumeMounts:
-    - name: host-tlshd-lock
-      mountPath: /run/lock
-{{- end }}
-{{- end }}
 {{- end }}
 
 {{- define "csi_init_containers_volume" }}
@@ -64,103 +28,6 @@
   hostPath:
     path: /run
     type: Directory
-{{- end }}
-
-{{- if .Values.csiNfs.internal.featureTLSEnabled }}
-{{- if .Values.csiNfs.internal.tlsCABundle }}
-- name: host-sys
-  hostPath:
-    path: /sys
-    type: Directory
-- name: host-sys-fs-cgroup
-  hostPath:
-    path: /sys/fs/cgroup
-    type: Directory
-- name: host-lib-modules
-  hostPath:
-    path: /lib/modules
-    type: Directory
-- name: host-tlshd-lock
-  hostPath:
-    path: /run/lock
-    type: DirectoryOrCreate
-{{- end }}
-{{- end }}
-{{- end }}
-
-
-{{- define "csi_tlshd_container" }}
-{{- if .Values.csiNfs.internal.featureTLSEnabled }}
-{{- if .Values.csiNfs.internal.tlsCABundle }}
-- name: tlshd
-  image: {{ include "helm_lib_module_image" (list . "tlshd") }}
-  args: ["--mode=containers"]
-  imagePullPolicy: IfNotPresent
-  env:
-    - name: LOG_LEVEL
-      value: {{ include "helm_lib_module_controller_log_level" (list . "csiNfs") | quote }}
-  securityContext:
-    privileged: true
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop: ["ALL"]
-  resources:
-    requests:
-      {{- include "helm_lib_module_ephemeral_storage_only_logs" . | nindent 6 }}    
-  volumeMounts:
-    - name: host-tlshd-lock
-      mountPath: /run/lock
-    - name: cm-tlshd-conf
-      mountPath: /etc/tlshd.conf
-      subPath: tlshd.conf
-      readOnly: true
-    - name: cm-tlshd-ca
-      mountPath: /etc/tlshd-ca
-      readOnly: true
-
-    {{- if include "csi_nfs_client_key" . }}
-    - name: tlshd-client
-      mountPath: /etc/tlshd-client
-      readOnly: true
-    {{- end }}
-
-{{- end }}
-{{- end }}
-{{- end }}
-
-{{- define "csi_tlshd_container_volume" }}
-{{- if .Values.csiNfs.internal.featureTLSEnabled }}
-{{- if .Values.csiNfs.internal.tlsCABundle }}
-- name: cm-tlshd-conf
-  configMap:
-    name: tlshd-conf
-    defaultMode: 384
-- name: cm-tlshd-ca
-  configMap:
-    name: tlshd-conf
-    defaultMode: 384
-    items:
-      - key: ca.crt
-        path: ca.crt
-{{- if include "csi_nfs_client_key" . }}
-{{- /* A directory rather than subPath files: kubelet refreshes it, so a renewed identity reaches tlshd, which reads the files on every handshake. Modes are the ones tlshd expects. */}}
-- name: tlshd-client
-  projected:
-    sources:
-      - configMap:
-          name: tlshd-conf
-          items:
-            - key: client.crt
-              path: client.crt
-              mode: 420
-      - secret:
-          name: tlshd-client-key
-          items:
-            - key: client.key
-              path: client.key
-              mode: 384
-{{- end }}
-{{- end }}
 {{- end }}
 {{- end }}
 
@@ -326,24 +193,8 @@ storage.deckhouse.io/csi-nfs-node: ""
   value: unix:///csi/csi.sock
 {{- end }}
 
-{{- define "csi_node_additional_vpa" }}
-{{- if .Values.csiNfs.internal.featureTLSEnabled }}
-{{- if .Values.csiNfs.internal.tlsCABundle }}
-- containerName: "tlshd"
-  minAllowed:
-    cpu: 12m
-    memory: 25Mi
-  maxAllowed:
-    cpu: 25m
-    memory: 50Mi
-{{- end }}
-{{- end }}
-{{- end }}
-
-
 {{- define "csi_additional_node_volume" }}
 {{- include "csi_init_containers_volume" . }}
-{{- include "csi_tlshd_container_volume" . }}
 - name: tmp-dir
   emptyDir: {}
 {{- end }}
@@ -354,21 +205,15 @@ storage.deckhouse.io/csi-nfs-node: ""
   name: tmp-dir
 {{- end }}
 
-{{- define "csi_additional_node_containers" }}
-{{- include "csi_tlshd_container" . }}
-{{- end }}
-
 {{- $csiNodeConfig := dict }}
 {{- $_ := set $csiNodeConfig "nodeImage" $csiControllerImage }}
 {{- $_ := set $csiNodeConfig "driverFQDN" "nfs.csi.k8s.io" }}
 {{- $_ := set $csiNodeConfig "livenessProbePort" 4230 }}
 {{- $_ := set $csiNodeConfig "serviceAccount" "csi" }}
-{{- $_ := set $csiNodeConfig "additionalNodeVPA" (include "csi_node_additional_vpa" . | fromYamlArray) }}
 {{- $_ := set $csiNodeConfig "additionalNodeArgs" (include "csi_node_args" . | fromYamlArray) }}
 {{- $_ := set $csiNodeConfig "additionalNodeEnvs" (include "csi_node_envs" . | fromYamlArray) }}
 {{- $_ := set $csiNodeConfig "additionalNodeVolumes" (include "csi_additional_node_volume" . | fromYamlArray) }}
 {{- $_ := set $csiNodeConfig "additionalNodeVolumeMounts" (include "csi_additional_node_volume_mounts" . | fromYamlArray) }}
-{{- $_ := set $csiNodeConfig "additionalContainers" (include "csi_additional_node_containers" . | fromYamlArray) }}
 {{- $_ := set $csiNodeConfig "initContainers" (include "csi_init_containers" . | fromYamlArray) }}
 {{- $_ := set $csiNodeConfig "customNodeSelector" (include "csi_custom_node_selector" . | fromYaml) }}
 {{- $_ := set $csiNodeConfig "forceCsiNodeAndStaticNodesDepoloy" true }}

@@ -7,4 +7,6 @@ descriptions:
   ru: "Предоставляет CSI для управления NFS-томами."
 requirements:
   deckhouse: ">= 1.72"
+  modules:
+    storage-foundation: ">= 1.2.0"
 namespace: "d8-csi-nfs"
