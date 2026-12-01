@@ -6,9 +6,11 @@ highlights: []
 
 # Необязательные разделы — пустые не оставлять, а удалять.
 # new_features: []
+# improvements: []
 # fixes: []
 # security: []
 # breaking: []
+# upgrade_notes: []
 # known_issues: []
 # docs: []
 # dependencies:
@@ -17,10 +19,3 @@ highlights: []
 #     to: "1.1"
 #     changelog_url: "https://..."
 #     notes: "..."
-
-improvements:
-  - "csi-nfs передаёт сервис TLS-рукопожатий ядра в storage-foundation: `csi-node` больше не запускает свой `tlshd`, а TLS- и mTLS-монтирования csi-nfs и sds-nfs на каждом узле обслуживает один `tlshd` из storage-foundation. Существующие монтирования сохраняются, новые начинают работать, когда условие `TLSHandshakeReady` у Module `storage-foundation` становится `True`."
-
-upgrade_notes:
-  - "csi-nfs теперь требует storage-foundation v1.2.0 или новее: со старым или выключенным storage-foundation модуль не включится. Сначала обновите storage-foundation."
-  - "Откатывать этот релиз можно только до csi-nfs v0.4.19, который забирает сервис рукопожатий обратно у storage-foundation, не запуская второй `tlshd`. Откат до v0.4.18 и ниже допустим только после того, как владельцем `tlshd` снова стал csi-nfs v0.4.19."
