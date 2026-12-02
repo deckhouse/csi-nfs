@@ -4,6 +4,12 @@ date: "2026-xx-xx"
 summary: ""
 highlights: []
 
+fixes:
+  - "Под с NFS-томами больше не планируется на узел вне `workloadNodes.nodeSelector` у `NFSStorageClass`: scheduler extender (расширение планировщика) теперь учитывает `matchExpressions` селектора, а не только `matchLabels`, и не теряет селектор класса, если у пода есть ещё тома класса без селектора. Раньше такой под мог попасть на узел без `csi-node` и ждать там том, который не монтировался."
+
+docs:
+  - "В FAQ описано, почему у csi-nfs нет ресурса подключения к хранилищу и как `workloadNodes.nodeSelector` у `NFSStorageClass` ограничивает узлы `csi-node` и подов, которые используют тома."
+
 # Необязательные разделы — пустые не оставлять, а удалять.
 # new_features: []
 # improvements: []

@@ -147,7 +147,7 @@ func GetNFSStorageClassesFromVolumes(ctx context.Context, cl client.Client, log 
 	return nfsStorageClasses, nil
 }
 
-func GetKubernetesNodeNamesBySelector(ctx context.Context, cl client.Client, nodeSelector map[string]string) ([]string, error) {
+func GetKubernetesNodeNamesBySelector(ctx context.Context, cl client.Client, nodeSelector *metav1.LabelSelector) ([]string, error) {
 	selectedK8sNodes, err := GetKubernetesNodesBySelector(ctx, cl, nodeSelector)
 	if err != nil {
 		return nil, err
@@ -159,10 +159,14 @@ func GetKubernetesNodeNamesBySelector(ctx context.Context, cl client.Client, nod
 	return nodeNames, nil
 }
 
-func GetKubernetesNodesBySelector(ctx context.Context, cl client.Client, nodeSelector map[string]string) (*metav1.PartialObjectMetadataList, error) {
+func GetKubernetesNodesBySelector(ctx context.Context, cl client.Client, nodeSelector *metav1.LabelSelector) (*metav1.PartialObjectMetadataList, error) {
+	selector, err := metav1.LabelSelectorAsSelector(nodeSelector)
+	if err != nil {
+		return nil, fmt.Errorf("converting node selector %+v: %w", nodeSelector, err)
+	}
 	selectedK8sNodes := &metav1.PartialObjectMetadataList{}
 	selectedK8sNodes.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("NodeList"))
-	err := cl.List(ctx, selectedK8sNodes, client.MatchingLabels(nodeSelector))
+	err = cl.List(ctx, selectedK8sNodes, client.MatchingLabelsSelector{Selector: selector})
 	return selectedK8sNodes, err
 }
 
@@ -173,8 +177,9 @@ func GetNodeSelectorFromNFSStorageClasses(log logger.Logger, nfsStorageClasses *
 	for _, nfsStorageClass := range nfsStorageClasses.Items {
 		log.Debug(fmt.Sprintf("process NFSStorageClass %s.", nfsStorageClass.Name))
 		if nfsStorageClass.Spec.WorkloadNodes == nil || nfsStorageClass.Spec.WorkloadNodes.NodeSelector == nil {
-			log.Debug(fmt.Sprintf("NFSStorageClass %s has not NodeSelector. Return default NodeSelector %+v.", nfsStorageClass.Name, DefaultNodeSelector))
-			return []*metav1.LabelSelector{DefaultNodeSelector}
+			log.Debug(fmt.Sprintf("NFSStorageClass %s has not NodeSelector. Add default NodeSelector %+v.", nfsStorageClass.Name, DefaultNodeSelector))
+			nodeSelectorList = append(nodeSelectorList, DefaultNodeSelector)
+			continue
 		}
 		log.Debug(fmt.Sprintf("add NodeSelector %+v from NFSStorageClass %s.", nfsStorageClass.Spec.WorkloadNodes.NodeSelector, nfsStorageClass.Name))
 		nodeSelectorList = append(nodeSelectorList, nfsStorageClass.Spec.WorkloadNodes.NodeSelector)
@@ -194,7 +199,7 @@ func GetCommonNodesByNodeSelectorList(ctx context.Context, cl client.Client, log
 	commonNodeNames := make([]string, 0)
 	for i, nodeSelector := range nodeSelectorList {
 		log.Debug(fmt.Sprintf("process NodeSelector %d: %+v", i, nodeSelector))
-		selectedNodeNames, err := GetKubernetesNodeNamesBySelector(ctx, cl, nodeSelector.MatchLabels)
+		selectedNodeNames, err := GetKubernetesNodeNamesBySelector(ctx, cl, nodeSelector)
 		if err != nil {
 			return nil, fmt.Errorf("[GetCommonNodesByNodeSelectorList] Error getting nodes by selector: %v", err)
 		}

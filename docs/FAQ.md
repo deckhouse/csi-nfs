@@ -28,6 +28,16 @@ The controller exports the same as the `csi_nfs_resource_ready` metric. When `Re
 | Class | `Pending` | The controller has not reached a verdict yet. | A new resource passes it within minutes. If it stays, check that the controller pod in the `d8-csi-nfs` namespace is running. |
 | Class | `ReconcileFailed` | The StorageClass, the mount-options Secret or the VolumeSnapshotClass could not be created or updated: a StorageClass of the same name belongs to another provisioner, a Secret of that name is not managed by the module, or the API request failed. | Read the message. Remove the StorageClass or the Secret that is in the way. |
 
+## Why does csi-nfs have no storage connection resource?
+
+Other CSI modules of Deckhouse split the storage system into a connection resource (address, credentials, TLS) and classes that refer to it. csi-nfs has no such resource: the NFS server address and the share are set in `spec.connection` of `NFSStorageClass`, cannot be changed after the class is created, and are copied into every PV of the class. A connection that could be edited once for many classes would not reach existing volumes, so each class carries its own server and share. For the same reason `NFSStorageClass` never reports the `WaitingForDependency` reason: it does not depend on another resource.
+
+The role of `dataPlane.nodeSelector` of a connection is played by the [`workloadNodes.nodeSelector`](./cr.html#nfsstorageclass-v1alpha1-spec-workloadnodes) parameter of the class:
+
+- `csi-node` runs on the nodes that match the selector of at least one class. If any class has no selector, `csi-node` runs on all Linux nodes.
+- A pod with NFS volumes is scheduled only to the nodes that match the selectors of the classes of all its NFS volumes; a class without a selector admits any Linux node. The module's scheduler extender applies this rule, with both `matchLabels` and `matchExpressions`, and is enabled while at least one class has `workloadNodes`.
+- If the scheduler extender does not respond, the scheduler places the pod without it, and the pod can land on a node outside the selector; if `csi-node` does not run on that node, the volume does not mount there.
+
 ## Is it possible to change the parameters of an NFS server for already created PVs?
 
 No, the connection data to the NFS server is stored directly in the PV manifest and cannot be changed. Changing the StorageClass also does not affect the connection settings in already existing PVs.

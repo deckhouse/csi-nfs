@@ -4,6 +4,12 @@ date: "2026-xx-xx"
 summary: ""
 highlights: []
 
+fixes:
+  - "A pod with NFS volumes is no longer scheduled to a node outside `workloadNodes.nodeSelector` of an `NFSStorageClass`: the scheduler extender now applies `matchExpressions` of the selector, not only `matchLabels`, and keeps the selector of a class when the pod also has volumes of a class without a selector. Before, such a pod could land on a node without `csi-node` and wait there for a volume that never mounted."
+
+docs:
+  - "The FAQ explains why csi-nfs has no storage connection resource and how `workloadNodes.nodeSelector` of `NFSStorageClass` limits the nodes of `csi-node` and of the pods that use the volumes."
+
 # Optional sections — delete rather than leave empty.
 # new_features: []
 # improvements: []

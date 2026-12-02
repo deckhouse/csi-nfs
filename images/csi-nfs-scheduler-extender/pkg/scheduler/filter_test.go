@@ -121,6 +121,83 @@ var _ = Describe("Filter tests", func() {
 			checkFilter(ctx, cl, log, podWithoutVolumes, nodeNames, []string{"matching-node-0", "matching-node-1", "non-matching-node-0", "non-matching-node-1"}, []string{})
 		})
 
+		It("Scenario 2a: NFSStorageClass with matchExpressions; only nodes matching both matchLabels and matchExpressions should be suitable", func() {
+			nfsSCConfig.nodeSelector = metav1.LabelSelector{
+				MatchLabels: map[string]string{"project": "test-1"},
+				MatchExpressions: []metav1.LabelSelectorRequirement{
+					{Key: "zone", Operator: metav1.LabelSelectorOpIn, Values: []string{"a", "b"}},
+					{Key: "maintenance", Operator: metav1.LabelSelectorOpDoesNotExist},
+				},
+			}
+
+			nsc := generateNFSStorageClass(nfsSCConfig)
+			Expect(cl.Create(ctx, nsc)).To(Succeed())
+
+			prepareNode(ctx, cl, "matching-node-0", map[string]string{"project": "test-1", "zone": "a"})
+			prepareNode(ctx, cl, "matching-node-1", map[string]string{"project": "test-1", "zone": "b"})
+			prepareNode(ctx, cl, "wrong-zone-node", map[string]string{"project": "test-1", "zone": "c"})
+			prepareNode(ctx, cl, "no-zone-node", map[string]string{"project": "test-1"})
+			prepareNode(ctx, cl, "maintenance-node", map[string]string{"project": "test-1", "zone": "a", "maintenance": ""})
+			prepareNode(ctx, cl, "wrong-project-node", map[string]string{"project": "test-2", "zone": "a"})
+			nodeNames := []string{"matching-node-0", "matching-node-1", "wrong-zone-node", "no-zone-node", "maintenance-node", "wrong-project-node"}
+
+			preparePVC(ctx, cl, testNamespace, "pvc-0", nfsSCConfig.Name, provisionerNFS)
+
+			podWithNFS := preparePodWithVolumes(ctx, cl, testNamespace, "pod-with-nfs-volumes", []string{"pvc-0"})
+
+			checkFilter(ctx, cl, log, podWithNFS, nodeNames, []string{"matching-node-0", "matching-node-1"}, []string{"wrong-zone-node", "no-zone-node", "maintenance-node", "wrong-project-node"})
+		})
+
+		It("Scenario 2b: NFSStorageClass with only matchExpressions; nodes outside the expressions should not be suitable", func() {
+			nfsSCConfig.nodeSelector = metav1.LabelSelector{
+				MatchExpressions: []metav1.LabelSelectorRequirement{
+					{Key: "nfs-client", Operator: metav1.LabelSelectorOpExists},
+				},
+			}
+
+			nsc := generateNFSStorageClass(nfsSCConfig)
+			Expect(cl.Create(ctx, nsc)).To(Succeed())
+
+			prepareNode(ctx, cl, "client-node", map[string]string{"nfs-client": "true"})
+			prepareNode(ctx, cl, "other-node", map[string]string{"role": "worker"})
+			prepareNode(ctx, cl, "bare-node", nil)
+			nodeNames := []string{"client-node", "other-node", "bare-node"}
+
+			preparePVC(ctx, cl, testNamespace, "pvc-0", nfsSCConfig.Name, provisionerNFS)
+
+			podWithNFS := preparePodWithVolumes(ctx, cl, testNamespace, "pod-with-nfs-volumes", []string{"pvc-0"})
+
+			checkFilter(ctx, cl, log, podWithNFS, nodeNames, []string{"client-node"}, []string{"other-node", "bare-node"})
+		})
+
+		It("Scenario 2c: a pod with volumes of a class with nodeSelector and of a class without it; only Linux nodes matching the selector should be suitable", func() {
+			nfsSCConfig.Name = "test-nfs-sc-selected"
+			nfsSCConfig.nodeSelector = metav1.LabelSelector{
+				MatchLabels: map[string]string{"project": "test-1"},
+			}
+			nscSelected := generateNFSStorageClass(nfsSCConfig)
+			Expect(cl.Create(ctx, nscSelected)).To(Succeed())
+
+			nfsSCConfig.Name = "test-nfs-sc-any"
+			nfsSCConfig.nodeSelector = metav1.LabelSelector{}
+			nscAny := generateNFSStorageClass(nfsSCConfig)
+			Expect(cl.Create(ctx, nscAny)).To(Succeed())
+
+			prepareNode(ctx, cl, "matching-node", map[string]string{"kubernetes.io/os": "linux", "project": "test-1"})
+			prepareNode(ctx, cl, "linux-node", map[string]string{"kubernetes.io/os": "linux", "project": "test-2"})
+			prepareNode(ctx, cl, "non-linux-node", map[string]string{"project": "test-1"})
+			nodeNames := []string{"matching-node", "linux-node", "non-linux-node"}
+
+			preparePVC(ctx, cl, testNamespace, "pvc-selected", nscSelected.Name, provisionerNFS)
+			preparePVC(ctx, cl, testNamespace, "pvc-any", nscAny.Name, provisionerNFS)
+
+			podWithBoth := preparePodWithVolumes(ctx, cl, testNamespace, "pod-with-both", []string{"pvc-selected", "pvc-any"})
+			podWithAny := preparePodWithVolumes(ctx, cl, testNamespace, "pod-with-any", []string{"pvc-any"})
+
+			checkFilter(ctx, cl, log, podWithBoth, nodeNames, []string{"matching-node"}, []string{"linux-node", "non-linux-node"})
+			checkFilter(ctx, cl, log, podWithAny, nodeNames, []string{"matching-node", "linux-node"}, []string{"non-linux-node"})
+		})
+
 		It("Scenario 3: Exist several NFSStorageClasses with different nodeSelectors; pods should be scheduled on nodes matching all selectors at once for all their PVCs", func() {
 			nfsSCConfig.Name = "test-nfs-sc-1"
 			nfsSCConfig.nodeSelector = metav1.LabelSelector{
