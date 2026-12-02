@@ -94,12 +94,6 @@ properties:
           The port the scheduler extender serves its metrics on, over HTTPS. Reaching
           it requires "get" on deployments/prometheus-metrics for
           csi-nfs-scheduler-extender, which the extender checks on every scrape.
-      controllerMetricsPort:
-        type: integer
-        description: |
-          Not used: the module controller serves its metrics on
-          controllerMetricsProxyPort.
-        default: 4223
       shedulerExtenderEnabled:
         type: boolean
         default: false

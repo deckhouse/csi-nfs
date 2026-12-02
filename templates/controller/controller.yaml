@@ -17,7 +17,6 @@
   "webhookCertPath" "internal.customWebhookCert"
   "onMasterNode" true
   "podSecurityContext" "deckhouse"
-  "controllerMetricsPort" (int .Values.csiNfs.internal.controllerMetricsPort)
   "controllerMetricsProxyPort" (int .Values.csiNfs.internal.controllerMetricsProxyPort)
   "controllerMetricsInProcessAuthorization" true
   "additionalControllerEnvs" (list
