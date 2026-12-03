@@ -8,5 +8,5 @@ descriptions:
 requirements:
   deckhouse: ">= 1.72"
   modules:
-    storage-foundation: ">= 1.2.0"
+    storage-foundation: ">= 1.2.1"
 namespace: "d8-csi-nfs"
