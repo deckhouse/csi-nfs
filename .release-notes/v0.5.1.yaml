@@ -1,0 +1,22 @@
+date: "2026-12-03"
+
+summary: "csi-nfs keeps pods with NFS volumes on the nodes of `workloadNodes.nodeSelector`, restarts a `csi-node` that has lost its registration with kubelet, and is released again on Deckhouse 1.72 and 1.73 with the `admission-policy-engine` module enabled."
+
+highlights:
+  - "A pod with NFS volumes is no longer scheduled to a node outside `workloadNodes.nodeSelector` of an `NFSStorageClass`, including when the selector uses `matchExpressions`."
+  - "The `node-driver-registrar` container of `csi-node` now has startup and liveness probes of its registration with kubelet and stops listening on port 4230 of every node."
+  - "On Deckhouse 1.72 and 1.73 with `admission-policy-engine` enabled, the module release no longer fails with `no matches for kind SecurityPolicyException`."
+
+improvements:
+  - "The `node-driver-registrar` container of `csi-node` gets exec startup and liveness probes that check its registration with kubelet, so Kubernetes restarts the container when the registration socket of the driver disappears or stops answering. The container also no longer serves `/healthz` on port 4230 of the host network of every node."
+
+fixes:
+  - "A pod with NFS volumes is no longer scheduled to a node outside `workloadNodes.nodeSelector` of an `NFSStorageClass`: the scheduler extender now applies `matchExpressions` of the selector, not only `matchLabels`, and keeps the selector of a class when the pod also has volumes of a class without a selector. Before, a class whose selector had only `matchExpressions` admitted every node, and such a pod could land on a node without `csi-node` and wait there for a volume that never mounted."
+  - "The module release failed on Deckhouse 1.72 and 1.73 with the `admission-policy-engine` module enabled: the module rendered the `SecurityPolicyException` of `csi-controller` and `csi-node`, while its `deckhouse.io/v1alpha1` CRD ships with `admission-policy-engine` only since Deckhouse 1.74, and the release stopped with `no matches for kind SecurityPolicyException`. The `SecurityPolicyException` and the labels of the Pods that refer to it are now rendered only when the `SecurityPolicyException` API exists in the cluster."
+  - "When storage-foundation is installed from a ModuleSource other than the default one of the platform, the CSI sidecar images of csi-nfs are now taken from the registry of that ModuleSource, and the Pods of `csi-controller` and `csi-node` get a pull secret with its credentials when the ModuleSource has them."
+
+upgrade_notes:
+  - "csi-nfs now requires storage-foundation v1.2.1 or later, whose `node-driver-registrar` image performs the registration check: update storage-foundation first, otherwise csi-nfs is not updated. The `csi-node` Pods restart once to get the new probes of `node-driver-registrar`."
+
+docs:
+  - "The FAQ explains why csi-nfs has no storage connection resource and how `workloadNodes.nodeSelector` of `NFSStorageClass` limits the nodes of `csi-node` and of the pods that use the volumes."

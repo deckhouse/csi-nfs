@@ -1,0 +1,22 @@
+date: "2026-12-03"
+
+summary: "csi-nfs удерживает поды с NFS-томами на узлах из `workloadNodes.nodeSelector`, перезапускает `csi-node`, потерявший регистрацию в kubelet, и снова выпускается на Deckhouse 1.72 и 1.73 с включённым модулем `admission-policy-engine`."
+
+highlights:
+  - "Под с NFS-томами больше не планируется на узел вне `workloadNodes.nodeSelector` у `NFSStorageClass`, в том числе когда селектор задан через `matchExpressions`."
+  - "У контейнера `node-driver-registrar` в `csi-node` появились startup- и liveness-пробы его регистрации в kubelet, и он перестал слушать порт 4230 на каждом узле."
+  - "На Deckhouse 1.72 и 1.73 с включённым `admission-policy-engine` релиз модуля больше не падает с ошибкой `no matches for kind SecurityPolicyException`."
+
+improvements:
+  - "У контейнера `node-driver-registrar` в `csi-node` появились exec-пробы startup и liveness, которые проверяют его регистрацию в kubelet: Kubernetes перезапускает контейнер, когда сокет регистрации драйвера пропадает или перестаёт отвечать. Кроме того, контейнер больше не отдаёт `/healthz` на порту 4230 в сети хоста каждого узла."
+
+fixes:
+  - "Под с NFS-томами больше не планируется на узел вне `workloadNodes.nodeSelector` у `NFSStorageClass`: scheduler extender (расширение планировщика) теперь учитывает `matchExpressions` селектора, а не только `matchLabels`, и не теряет селектор класса, если у пода есть ещё тома класса без селектора. Раньше класс, у которого селектор состоял только из `matchExpressions`, пропускал любой узел, и такой под мог попасть на узел без `csi-node` и ждать там том, который не монтировался."
+  - "Релиз модуля падал на Deckhouse 1.72 и 1.73 с включённым модулем `admission-policy-engine`: модуль рендерил `SecurityPolicyException` для `csi-controller` и `csi-node`, а CRD `deckhouse.io/v1alpha1` для него поставляется с `admission-policy-engine` только начиная с Deckhouse 1.74, и релиз останавливался с ошибкой `no matches for kind SecurityPolicyException`. Теперь `SecurityPolicyException` и метки ссылающихся на него подов рендерятся, только если API `SecurityPolicyException` есть в кластере."
+  - "Когда storage-foundation установлен из ModuleSource, отличного от штатного источника платформы, образы CSI-сайдкаров csi-nfs теперь берутся из реестра этого ModuleSource, а поды `csi-controller` и `csi-node` получают секрет для скачивания образов (pull secret) с его учётными данными, если они у ModuleSource заданы."
+
+upgrade_notes:
+  - "csi-nfs теперь требует storage-foundation v1.2.1 или новее, чей образ `node-driver-registrar` выполняет проверку регистрации: сначала обновите storage-foundation, иначе csi-nfs не обновится. Поды `csi-node` один раз перезапустятся, чтобы получить новые пробы `node-driver-registrar`."
+
+docs:
+  - "В FAQ описано, почему у csi-nfs нет ресурса подключения к хранилищу и как `workloadNodes.nodeSelector` у `NFSStorageClass` ограничивает узлы `csi-node` и подов, которые используют тома."
