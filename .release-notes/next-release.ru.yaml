@@ -1,12 +1,21 @@
+# Заготовка для следующего релиза. Перед тегом переименовать в vX.Y.Z.ru.yaml
+# (имя файла должно совпадать с тегом) и заполнить.
 date: "2026-xx-xx"
+summary: ""
+highlights: []
 
-summary: "Удалены старые имена алертов, которые один релиз работали параллельно с именами `D8<Module>`."
-
-highlights:
-  - "Алерты со старыми именами удалены; алерты с именами `D8`, которые срабатывают параллельно с ними после переименования, остаются без изменений."
-
-breaking:
-  - "Удалены алерты `CsiNfsTLSCertificateExpiringSoon`, `CsiNfsTLSCertificateExpired`, `CsiNfsTLSCertificateNotYetValid` и `StorageClassDoesNotMatchTheSettingsInModuleConfigCsiNfs`. Они были точными копиями `D8CsiNfsTLSCertificateExpiringSoon`, `D8CsiNfsTLSCertificateExpired`, `D8CsiNfsTLSCertificateNotYetValid` и `D8CsiNfsStorageClassDoesNotMatchTheSettingsInModuleConfig` соответственно; те продолжают срабатывать с тем же выражением, метками и важностью."
-
-upgrade_notes:
-  - "Если правила маршрутизации, silence или подавления в Alertmanager всё ещё выбирают `CsiNfsTLSCertificateExpiringSoon`, `CsiNfsTLSCertificateExpired`, `CsiNfsTLSCertificateNotYetValid` и `StorageClassDoesNotMatchTheSettingsInModuleConfigCsiNfs`, замените имена на `D8CsiNfsTLSCertificateExpiringSoon`, `D8CsiNfsTLSCertificateExpired`, `D8CsiNfsTLSCertificateNotYetValid` и `D8CsiNfsStorageClassDoesNotMatchTheSettingsInModuleConfig` до обновления: после него старые имена больше не срабатывают, и такие правила перестанут совпадать."
+# Необязательные разделы — пустые не оставлять, а удалять.
+# new_features: []
+# improvements: []
+# fixes: []
+# security: []
+# breaking: []
+# upgrade_notes: []
+# known_issues: []
+# docs: []
+# dependencies:
+#   - name: component
+#     from: "1.0"
+#     to: "1.1"
+#     changelog_url: "https://..."
+#     notes: "..."

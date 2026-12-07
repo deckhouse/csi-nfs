@@ -1,0 +1,12 @@
+date: "2026-12-07"
+
+summary: "The old alert names that were kept next to the `D8<Module>` names for one release are removed."
+
+highlights:
+  - "The alerts with the old names are removed; the alerts with the `D8` names that have fired in parallel with them since the rename stay as they are."
+
+breaking:
+  - "The alerts `CsiNfsTLSCertificateExpiringSoon`, `CsiNfsTLSCertificateExpired`, `CsiNfsTLSCertificateNotYetValid` and `StorageClassDoesNotMatchTheSettingsInModuleConfigCsiNfs` are removed. They were exact copies of `D8CsiNfsTLSCertificateExpiringSoon`, `D8CsiNfsTLSCertificateExpired`, `D8CsiNfsTLSCertificateNotYetValid` and `D8CsiNfsStorageClassDoesNotMatchTheSettingsInModuleConfig` respectively, which keep firing with the same expression, labels and severity."
+
+upgrade_notes:
+  - "If your Alertmanager routes, silences or inhibition rules still match `CsiNfsTLSCertificateExpiringSoon`, `CsiNfsTLSCertificateExpired`, `CsiNfsTLSCertificateNotYetValid` and `StorageClassDoesNotMatchTheSettingsInModuleConfigCsiNfs`, change them to `D8CsiNfsTLSCertificateExpiringSoon`, `D8CsiNfsTLSCertificateExpired`, `D8CsiNfsTLSCertificateNotYetValid` and `D8CsiNfsStorageClassDoesNotMatchTheSettingsInModuleConfig` before the update: after it the old names no longer fire and such rules stop matching."
