@@ -6,7 +6,7 @@ require (
 	github.com/deckhouse/csi-nfs/api v0.0.0-20250213115525-4785a9da80db
 	github.com/deckhouse/csi-nfs/images/webhooks v0.0.0-00010101000000-000000000000
 	github.com/deckhouse/csi-nfs/lib/go/common v0.0.0-20250213115525-4785a9da80db
-	github.com/deckhouse/sds-common-lib v0.26.0
+	github.com/deckhouse/sds-common-lib v0.27.0
 	github.com/google/go-cmp v0.7.0
 	github.com/kubernetes-csi/external-snapshotter/client/v8 v8.7.0
 	github.com/onsi/ginkgo/v2 v2.34.0
@@ -16,7 +16,7 @@ require (
 	k8s.io/apiextensions-apiserver v0.37.3
 	k8s.io/apimachinery v0.37.3
 	k8s.io/client-go v0.37.3
-	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab
+	k8s.io/utils v0.0.0-20261203222508-229abab9d2c4
 	sigs.k8s.io/controller-runtime v0.25.3
 )
 

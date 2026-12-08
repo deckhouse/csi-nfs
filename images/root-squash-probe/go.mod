@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/deckhouse/csi-nfs/api v0.0.0-20250213115525-4785a9da80db
 	github.com/deckhouse/csi-nfs/lib/go/common v0.0.0-20250213115525-4785a9da80db
-	github.com/deckhouse/sds-common-lib v0.26.0
+	github.com/deckhouse/sds-common-lib v0.27.0
 	golang.org/x/sys v0.49.0
 	k8s.io/api v0.37.3
 	k8s.io/apimachinery v0.37.3
