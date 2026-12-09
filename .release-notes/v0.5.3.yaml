@@ -1,0 +1,19 @@
+date: "2026-12-09"
+
+summary: "Restores TLS/mTLS mounts with certificate formats accepted before v0.5.0 and prevents private keys in CA settings from being published in KernelTrustedCA."
+
+highlights:
+  - "TLS/mTLS mounts work again with CA certificates separated by commas, indented PEM lines or a byte order mark (BOM)."
+  - "Private keys mistakenly placed in `tlsParameters.ca` are no longer copied into the broadly readable `KernelTrustedCA` objects."
+
+fixes:
+  - "The module normalizes `tlsParameters.ca` to clean PEM before publishing it to storage-foundation. Certificates separated by commas, indented lines, a BOM, CRLF line endings, and text or NUL bytes around certificates no longer cause `KernelTrustedCA` to enter `ValidationFailed` and TLS/mTLS mounts to fail with `mount.nfs: No such process` after the upgrade to v0.5.0. Invalid certificates and non-certificate PEM blocks are still rejected."
+  - "The validating webhook and controller accept `spec.tlsParameters.ca` of an `NFSStorageClass` with the same formatting as the module CA. Values containing a private key, an invalid certificate or no certificate are still rejected."
+  - "The client certificate chain in `tlsParameters.mtls.clientCert` and the private key in `tlsParameters.mtls.clientKey` are normalized to clean PEM when they can be parsed, including inputs with comma separators, indentation or a BOM."
+  - "The alerts `D8CsiNfsTLSCertificateExpiringSoon` and `D8CsiNfsTLSCertificateExpired` now cover every certificate in CA bundles with comma separators or indented PEM lines, and in similarly formatted client certificate chains from `tlsParameters.mtls.clientCert`."
+
+security:
+  - "Private key contents and other non-certificate data from `tlsParameters.ca` of the module or `spec.tlsParameters.ca` of an `NFSStorageClass` are no longer copied into `KernelTrustedCA`, which is readable at the `User` access level. Invalid sources are published in a redacted form and remain invalid, so storage-foundation still reports `ValidationFailed`."
+
+upgrade_notes:
+  - "If a private key was ever placed in a CA field while running v0.5.0 or later, treat it as exposed and replace it; this update cannot revoke copies already read from `KernelTrustedCA`."
