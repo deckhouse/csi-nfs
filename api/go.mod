@@ -1,7 +1,8 @@
 module github.com/deckhouse/csi-nfs/api
 
 go 1.27.4
-require k8s.io/apimachinery v0.32.0
+
+require k8s.io/apimachinery v0.32.13
 
 require (
 	github.com/fxamacker/cbor/v2 v2.7.0 // indirect
