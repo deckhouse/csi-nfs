@@ -22,7 +22,7 @@ otherwise. Each helper renders PEM text, empty when there is nothing to render.
 {{- $tlsParameters := .Values.csiNfs.tlsParameters | default dict -}}
 {{- $mtls := get $tlsParameters "mtls" | default dict -}}
 {{- if and $mtls.clientCert $mtls.clientKey -}}
-{{- $mtls.clientCert | b64dec -}}
+{{- .Values.csiNfs.internal.userClientTLS.crt | default "" -}}
 {{- else -}}
 {{- .Values.csiNfs.internal.clientTLS.crt | default "" -}}
 {{- end -}}
@@ -32,7 +32,7 @@ otherwise. Each helper renders PEM text, empty when there is nothing to render.
 {{- $tlsParameters := .Values.csiNfs.tlsParameters | default dict -}}
 {{- $mtls := get $tlsParameters "mtls" | default dict -}}
 {{- if and $mtls.clientCert $mtls.clientKey -}}
-{{- $mtls.clientKey | b64dec -}}
+{{- .Values.csiNfs.internal.userClientTLS.key | default "" -}}
 {{- else -}}
 {{- .Values.csiNfs.internal.clientTLS.key | default "" -}}
 {{- end -}}

@@ -17,6 +17,13 @@ git:
         - '**/go.mod'
         - '**/go.sum'
         - '**/*.go'
+  - add: {{ .ModuleDir }}/lib/go/common
+    to: /src/lib/go/common
+    stageDependencies:
+      install:
+        - '**/go.mod'
+        - '**/go.sum'
+        - '**/*.go'
 
 shell:
   install:

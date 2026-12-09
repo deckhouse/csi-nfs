@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/deckhouse/csi-nfs/api/v1alpha1"
+	"github.com/deckhouse/csi-nfs/lib/go/common/pkg/pembundle"
 	d8commonapi "github.com/deckhouse/sds-common-lib/api/v1alpha1"
 	"github.com/deckhouse/sds-common-lib/logger"
 )
@@ -270,11 +271,10 @@ func moduleCA(moduleConfig *d8commonapi.ModuleConfig) string {
 func decodeCA(encoded string) string {
 	decoded, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		// Preserve an invalid source as invalid PEM. SF then marks the whole
-		// source NotReady instead of silently keeping the previously trusted CA.
-		return encoded
+		return pembundle.InvalidDataPlaceholder + "\n"
 	}
-	return string(decoded)
+	normalized, _ := pembundle.NormalizeCertificates(decoded)
+	return string(normalized)
 }
 
 func nscTrustedCAName(name string) string {

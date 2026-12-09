@@ -27,6 +27,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -113,6 +114,22 @@ func TestBundleKeepsTheModuleCAAsGiven(t *testing.T) {
 	bundle, _ := Bundle(b64(legacy), nil)
 	if data, _ := base64.StdEncoding.DecodeString(bundle); !bytes.Equal(data, legacy) {
 		t.Fatalf("the CA of the module is not passed as before: %q", data)
+	}
+}
+
+func TestBundleTakesEveryCertificateOfAGluedBundle(t *testing.T) {
+	module, other, class := ca(t, "module"), ca(t, "other"), ca(t, "class")
+	glued := func(parts ...[]byte) []byte {
+		var out []string
+		for _, p := range parts {
+			out = append(out, strings.Replace(strings.TrimRight(string(p), "\n"), "\n-----END ", "\n  -----END ", 1))
+		}
+		return []byte(strings.Join(out, ","))
+	}
+
+	bundle := mustBundle(t, b64(glued(module, other)), []ClassCA{{Name: "data", CA: b64([]byte("\ufeff"), glued(class, other))}})
+	if got := subjects(t, bundle); !slices.Equal(got, []string{"module", "other", "class"}) {
+		t.Fatalf("a bundle glued by a comma loses a certificate, and its expiry goes unwatched: %v", got)
 	}
 }
 

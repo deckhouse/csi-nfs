@@ -18,7 +18,15 @@ package controller
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/pem"
+	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,12 +42,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	v1alpha1 "github.com/deckhouse/csi-nfs/api/v1alpha1"
+	"github.com/deckhouse/csi-nfs/lib/go/common/pkg/pembundle"
 	d8commonapi "github.com/deckhouse/sds-common-lib/api/v1alpha1"
 	"github.com/deckhouse/sds-common-lib/logger"
 )
 
 func TestTrustedCAPublisherCreatesSources(t *testing.T) {
 	scheme := publisherScheme(t)
+	moduleCAPEM, _ := publisherTestCertificate(t, "module-ca")
+	classCAPEM, _ := publisherTestCertificate(t, "class-ca")
 	handover := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: tlsHandoverConfigMapName, Namespace: "d8-csi-nfs", UID: "handover-1"},
 		Data:       map[string]string{tlsHandoverProtocolKey: tlsHandoverProtocolV1},
@@ -47,13 +58,13 @@ func TestTrustedCAPublisherCreatesSources(t *testing.T) {
 	moduleConfig := &d8commonapi.ModuleConfig{
 		ObjectMeta: metav1.ObjectMeta{Name: "csi-nfs", UID: "module-1", Generation: 7},
 		Spec: d8commonapi.ModuleConfigSpec{Settings: d8commonapi.SettingsValues{
-			"tlsParameters": map[string]interface{}{"ca": base64.StdEncoding.EncodeToString([]byte("module-ca"))},
+			"tlsParameters": map[string]interface{}{"ca": base64.StdEncoding.EncodeToString([]byte(moduleCAPEM))},
 		}},
 	}
 	class := &v1alpha1.NFSStorageClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "class-a", UID: "class-1", Generation: 3},
 		Spec: v1alpha1.NFSStorageClassSpec{
-			TLSParameters: &v1alpha1.NFSStorageClassTLSParameters{CA: base64.StdEncoding.EncodeToString([]byte("class-ca"))},
+			TLSParameters: &v1alpha1.NFSStorageClassTLSParameters{CA: base64.StdEncoding.EncodeToString([]byte(classCAPEM))},
 		},
 	}
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(handover, moduleConfig, class).Build()
@@ -69,13 +80,13 @@ func TestTrustedCAPublisherCreatesSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get module KernelTrustedCA: %v", err)
 	}
-	assertTrustedCA(t, module, "module-ca", "ModuleConfig", "csi-nfs", "module-1", "handover-1")
+	assertTrustedCA(t, module, moduleCAPEM, "ModuleConfig", "csi-nfs", "module-1", "handover-1")
 
 	classTCA, err := dyn.Resource(trustedCAGVR).Get(context.Background(), nscTrustedCAName("class-a"), metav1.GetOptions{})
 	if err != nil {
 		t.Fatalf("get class KernelTrustedCA: %v", err)
 	}
-	assertTrustedCA(t, classTCA, "class-ca", "NFSStorageClass", "class-a", "class-1", "handover-1")
+	assertTrustedCA(t, classTCA, classCAPEM, "NFSStorageClass", "class-a", "class-1", "handover-1")
 }
 
 func TestTrustedCAPublisherPrunesSourcesWithoutHandover(t *testing.T) {
@@ -148,6 +159,56 @@ func TestTrustedCAPublisherAllowsMissingCRD(t *testing.T) {
 	if err := publisher.reconcile(context.Background()); err != nil {
 		t.Fatalf("F0 without the KernelTrustedCA CRD must be accepted: %v", err)
 	}
+}
+
+func TestDecodeCA(t *testing.T) {
+	caPEM, keyPEM := publisherTestCertificate(t, "ca")
+	glued := strings.Replace(caPEM, "\n-----END CERTIFICATE-----\n", "\n   -----END CERTIFICATE-----,", 1) + caPEM
+	if got, want := decodeCA(base64.StdEncoding.EncodeToString([]byte(glued))), caPEM+caPEM; got != want {
+		t.Fatalf("decodeCA() of a glued bundle = %q, want %q", got, want)
+	}
+
+	got := decodeCA(base64.StdEncoding.EncodeToString([]byte(caPEM + keyPEM)))
+	if !strings.HasPrefix(got, caPEM) || !strings.Contains(got, "-----BEGIN "+"EC PRIVATE KEY-----\n-----END EC PRIVATE KEY-----\n") {
+		t.Fatalf("decodeCA() of a bundle with a key = %q, want the certificate and an empty key block", got)
+	}
+	for _, line := range strings.Split(keyPEM, "\n") {
+		if line != "" && !strings.HasPrefix(line, "-----") && strings.Contains(got, line) {
+			t.Fatalf("decodeCA() publishes the private key: %q", got)
+		}
+	}
+
+	if got := decodeCA("not base64!"); got != pembundle.InvalidDataPlaceholder+"\n" {
+		t.Fatalf("decodeCA() of invalid Base64 = %q, want the placeholder", got)
+	}
+}
+
+func publisherTestCertificate(t *testing.T, name string) (string, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(now.UnixNano()),
+		Subject:               pkix.Name{CommonName: name},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
 }
 
 func publisherScheme(t *testing.T) *runtime.Scheme {

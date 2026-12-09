@@ -34,6 +34,7 @@ import (
 	"crypto/sha1" //nolint:gosec // the subject key identifier of RFC 5280, not a security digest
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -45,6 +46,7 @@ import (
 	"github.com/deckhouse/module-sdk/pkg/registry"
 
 	"github.com/deckhouse/csi-nfs/hooks/go/consts"
+	"github.com/deckhouse/csi-nfs/lib/go/common/pkg/pembundle"
 )
 
 const (
@@ -69,12 +71,22 @@ const (
 // ValuesPath is where the templates read the identity from.
 var ValuesPath = fmt.Sprintf("%s.internal.clientTLS", consts.ModuleName)
 
+var (
+	UserValuesPath = fmt.Sprintf("%s.internal.userClientTLS", consts.ModuleName)
+	userMTLSPath   = fmt.Sprintf("%s.tlsParameters.mtls", consts.ModuleName)
+)
+
 // Identity is the client identity in PEM, as the values and the Secret keep it.
 type Identity struct {
 	CA    string `json:"ca"`
 	CAKey string `json:"caKey"`
 	Crt   string `json:"crt"`
 	Key   string `json:"key"`
+}
+
+type UserIdentity struct {
+	Crt string `json:"crt,omitempty"`
+	Key string `json:"key,omitempty"`
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -113,7 +125,31 @@ func handle(_ context.Context, input *pkg.HookInput) error {
 		return err
 	}
 	input.Values.Set(ValuesPath, next)
+	mtls := input.Values.Get(userMTLSPath)
+	input.Values.Set(UserValuesPath, User(mtls.Get("clientCert").String(), mtls.Get("clientKey").String()))
 	return nil
+}
+
+func User(clientCert, clientKey string) UserIdentity {
+	if clientCert == "" || clientKey == "" {
+		return UserIdentity{}
+	}
+	crt := decodeBase64(clientCert)
+	if normalized, ok := pembundle.NormalizeCertificates(crt); ok {
+		crt = normalized
+	}
+	key := decodeBase64(clientKey)
+	if normalized, ok := pembundle.NormalizePrivateKey(key); ok {
+		key = normalized
+	}
+	return UserIdentity{Crt: string(crt), Key: string(key)}
+}
+
+func decodeBase64(encoded string) []byte {
+	if data, err := base64.StdEncoding.DecodeString(encoded); err == nil {
+		return data
+	}
+	return []byte(encoded)
 }
 
 // Ensure returns the identity to keep: the current one while it is valid for

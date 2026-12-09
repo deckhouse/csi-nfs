@@ -17,10 +17,13 @@ limitations under the License.
 package tlsclientidentity
 
 import (
+	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -107,5 +110,69 @@ func TestEnsureReplacesABrokenIdentity(t *testing.T) {
 	}
 	if broken, err := Ensure(Identity{CA: "garbage"}, now); err != nil || certOf(t, broken.CA) == nil {
 		t.Fatalf("an unreadable CA is not replaced: %v", err)
+	}
+}
+
+func TestUserNormalizesTheIdentity(t *testing.T) {
+	id, err := Ensure(Identity{}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := id.Crt + id.CA
+	trimmed := func(s string) string { return strings.TrimRight(s, "\n") }
+	glued := trimmed(id.Crt) + "," + id.CA
+	indented := func(s string) string { return "  " + strings.ReplaceAll(trimmed(s), "\n", "\n  ") + "\n" }
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+	tests := []struct {
+		name string
+		crt  string
+		key  string
+	}{
+		{name: "clean", crt: chain, key: id.Key},
+		{name: "comma glued", crt: glued, key: trimmed(id.Key) + ","},
+		{name: "indented END", crt: strings.Replace(chain, "\n-----END ", "\n    -----END ", 1), key: strings.Replace(id.Key, "\n-----END ", "\n    -----END ", 1)},
+		{name: "indented", crt: indented(id.Crt) + indented(id.CA), key: indented(id.Key)},
+		{name: "BOM", crt: "\ufeff" + glued, key: "\ufeff" + id.Key},
+		{name: "CRLF", crt: crlf(glued), key: crlf(id.Key)},
+		{name: "text around", crt: "leaf:\n" + id.Crt + "issuer:\n" + id.CA + "\x00", key: "key:\n" + id.Key + "\x00"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			user := User(b64(tt.crt), b64(tt.key))
+			if user.Crt != chain || user.Key != id.Key {
+				t.Fatalf("User() = %q, %q, want the chain and the key as clean PEM", user.Crt, user.Key)
+			}
+			pair, err := tls.X509KeyPair([]byte(user.Crt), []byte(user.Key))
+			if err != nil {
+				t.Fatalf("storage-foundation would not load the identity: %v", err)
+			}
+			if len(pair.Certificate) != 2 {
+				t.Fatalf("the identity holds %d certificates, want the leaf and its issuer", len(pair.Certificate))
+			}
+		})
+	}
+}
+
+func TestUserPassesWhatItCannotReadThrough(t *testing.T) {
+	id, err := Ensure(Identity{}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+	if user := User("", b64(id.Key)); user != (UserIdentity{}) {
+		t.Fatalf("an identity without a certificate is set: %+v", user)
+	}
+	if user := User(b64(id.Crt), ""); user != (UserIdentity{}) {
+		t.Fatalf("an identity without a key is set: %+v", user)
+	}
+
+	crtWithKey := id.Crt + id.Key
+	twoKeys := id.Key + id.CAKey
+	user := User(b64(crtWithKey), b64(twoKeys))
+	if user.Crt != crtWithKey || user.Key != twoKeys {
+		t.Fatalf("User() = %q, %q, want the input passed through", user.Crt, user.Key)
 	}
 }

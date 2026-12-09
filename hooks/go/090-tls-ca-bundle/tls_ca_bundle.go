@@ -32,6 +32,7 @@ import (
 	"github.com/deckhouse/module-sdk/pkg/registry"
 
 	"github.com/deckhouse/csi-nfs/hooks/go/consts"
+	"github.com/deckhouse/csi-nfs/lib/go/common/pkg/pembundle"
 )
 
 const (
@@ -109,24 +110,15 @@ func Bundle(moduleCA string, classes []ClassCA) (string, []string) {
 		if err != nil {
 			return false
 		}
-		found := false
-		for rest := data; ; {
-			var block *pem.Block
-			block, rest = pem.Decode(rest)
-			if block == nil {
-				break
-			}
-			if block.Type != "CERTIFICATE" {
+		certs := pembundle.Certificates(data)
+		for _, cert := range certs {
+			if seen[string(cert.Raw)] {
 				continue
 			}
-			found = true
-			if seen[string(block.Bytes)] {
-				continue
-			}
-			seen[string(block.Bytes)] = true
-			_ = pem.Encode(&out, block)
+			seen[string(cert.Raw)] = true
+			_ = pem.Encode(&out, &pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
 		}
-		return found
+		return len(certs) > 0
 	}
 
 	// The CA of the module goes in as before even when it holds no PEM

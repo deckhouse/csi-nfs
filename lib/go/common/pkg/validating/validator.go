@@ -26,6 +26,7 @@ import (
 
 	cn "github.com/deckhouse/csi-nfs/api/v1alpha1"
 	feature "github.com/deckhouse/csi-nfs/lib/go/common/pkg/feature"
+	"github.com/deckhouse/csi-nfs/lib/go/common/pkg/pembundle"
 	d8commonapi "github.com/deckhouse/sds-common-lib/api/v1alpha1"
 )
 
@@ -91,12 +92,15 @@ func ValidateNFSStorageClass(nfsModuleConfig *d8commonapi.ModuleConfig, nsc *cn.
 	return nil
 }
 
-// ValidateCA checks that a Base64-encoded value holds PEM certificates and
-// nothing else, as tlshd reads the truststore.
+// ValidateCA checks that a Base64-encoded value holds PEM certificates that
+// pembundle reads as a valid bundle, so that the controller publishes them.
 func ValidateCA(encoded string) error {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return fmt.Errorf("not Base64: %w", err)
+	}
+	if _, ok := pembundle.NormalizeCertificates(data); ok {
+		return nil
 	}
 	found := false
 	for rest := data; ; {
@@ -119,5 +123,5 @@ func ValidateCA(encoded string) error {
 	if !found {
 		return errors.New("holds no PEM certificate")
 	}
-	return nil
+	return errors.New("holds data that is not a PEM block")
 }

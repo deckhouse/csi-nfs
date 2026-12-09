@@ -80,17 +80,32 @@ func tlsClass(ca string) *cn.NFSStorageClass {
 
 func TestValidateCA(t *testing.T) {
 	ca := caPEM(t)
-	if err := ValidateCA(base64.StdEncoding.EncodeToString(append(append([]byte{}, ca...), caPEM(t)...))); err != nil {
-		t.Fatalf("a bundle of two CAs is refused: %v", err)
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: []byte("key")})
+	other := caPEM(t)
+	glued := strings.TrimRight(string(ca), "\n") + "," + string(other)
+	indented := strings.Replace(string(ca), "-----END", "    -----END", 1)
 	for name, value := range map[string]string{
-		"not Base64":        "%%%",
-		"empty":             "",
-		"not PEM":           base64.StdEncoding.EncodeToString([]byte("hello")),
-		"a key":             base64.StdEncoding.EncodeToString(keyPEM),
-		"a CA and garbage":  base64.StdEncoding.EncodeToString(append(append([]byte{}, ca...), []byte("trailing")...)),
-		"a broken PEM cert": base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")})),
+		"two CAs":          string(ca) + string(other),
+		"glued by a comma": glued,
+		"an indented END":  indented,
+		"a BOM":            "\ufeff" + string(ca),
+		"a CA and garbage": string(ca) + "trailing",
+	} {
+		if err := ValidateCA(base64.StdEncoding.EncodeToString([]byte(value))); err != nil {
+			t.Errorf("%s: refused: %v", name, err)
+		}
+	}
+
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: []byte("key")})
+	brokenCert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")})
+	for name, value := range map[string]string{
+		"not Base64":              "%%%",
+		"empty":                   "",
+		"not PEM":                 base64.StdEncoding.EncodeToString([]byte("hello")),
+		"a key":                   base64.StdEncoding.EncodeToString(keyPEM),
+		"a CA and a key":          base64.StdEncoding.EncodeToString(append(append([]byte{}, ca...), keyPEM...)),
+		"a broken PEM cert":       base64.StdEncoding.EncodeToString(brokenCert),
+		"a CA and a broken cert":  base64.StdEncoding.EncodeToString(append(append([]byte{}, ca...), brokenCert...)),
+		"a broken BEGIN and a CA": base64.StdEncoding.EncodeToString([]byte("-----BEGIN broken\n" + string(ca))),
 	} {
 		if err := ValidateCA(value); err == nil {
 			t.Errorf("%s: accepted", name)
