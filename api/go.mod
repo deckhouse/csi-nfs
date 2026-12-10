@@ -1,6 +1,6 @@
 module github.com/deckhouse/csi-nfs/api
 
-go 1.27.4
+go 1.27.5
 
 require k8s.io/apimachinery v0.32.13
 

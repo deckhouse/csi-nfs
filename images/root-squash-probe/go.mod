@@ -1,6 +1,6 @@
 module github.com/deckhouse/csi-nfs/images/root-squash-probe
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/deckhouse/csi-nfs/api v0.0.0-20250213115525-4785a9da80db
