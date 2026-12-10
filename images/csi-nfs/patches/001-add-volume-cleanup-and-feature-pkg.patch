@@ -193,7 +193,7 @@ index bbce25de..aeb3f08f 100644
  	gopkg.in/inf.v0 v0.9.1 // indirect
  	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
  	gopkg.in/yaml.v3 v3.0.1 // indirect
-@@ -149,15 +117,46 @@ require (
+@@ -149,15 +117,50 @@ require (
  	k8s.io/component-base v0.32.10 // indirect
  	k8s.io/component-helpers v0.32.10 // indirect
  	k8s.io/controller-manager v0.32.10 // indirect
@@ -238,6 +238,10 @@ index bbce25de..aeb3f08f 100644
  )
  
 +replace github.com/deckhouse/csi-nfs/lib/go/common => ../csi-nfs/lib/go/common
++
++replace k8s.io/apimachinery => k8s.io/apimachinery v0.32.13
++
++replace k8s.io/kube-openapi => k8s.io/kube-openapi v0.0.0-20241105132330-32ad38e42d3f
 +
  replace (
  	k8s.io/apiextensions-apiserver => k8s.io/apiextensions-apiserver v0.32.10

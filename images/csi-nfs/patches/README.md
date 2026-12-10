@@ -11,9 +11,13 @@ the method from the `volumeCleanup` secret key (`Discard`,
 removed; the cleanup itself is EE-only and gated by
 `github.com/deckhouse/csi-nfs/lib/go/common/pkg/feature`, which is
 required through `replace => ../csi-nfs/lib/go/common` (werf places `lib/go`
-at `/src/csi-nfs`). go.mod/go.sum are `go mod tidy` output: the `go`
-directive moves to 1.27.1, the one `lib/go/common` declares, and the
-requirements `lib/go/common` shares with the driver are raised to its versions.
+at `/src/csi-nfs`). The driver links only the feature helpers from common, so
+the Kubernetes replacements keep `k8s.io/apimachinery` and
+`k8s.io/kube-openapi` on the driver's v0.32 graph when the rest of common moves
+ahead. go.mod/go.sum are `go mod tidy`
+output: the `go` directive moves to 1.27.1, the one `lib/go/common` declares,
+and the requirements `lib/go/common` shares with the driver are raised to its
+versions.
 
 ## 002-add-mountPermissions-to-snapshot.patch
 
