@@ -97,8 +97,8 @@ func handle(_ context.Context, input *pkg.HookInput) error {
 // Bundle returns the Base64 encoding of every distinct certificate in the CA
 // of the module and the CAs of the classes, the module's first and then the
 // classes by name, so that the same set always renders the same ConfigMap.
-// It also names the classes whose CA holds no certificate; the webhook keeps
-// such a class out, so the list is a guard against objects created before it.
+// It also names the classes whose CA is not valid and leaves them out; the
+// controller reports their configuration errors in the Ready condition.
 func Bundle(moduleCA string, classes []ClassCA) (string, []string) {
 	sorted := append([]ClassCA(nil), classes...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
@@ -131,7 +131,7 @@ func Bundle(moduleCA string, classes []ClassCA) (string, []string) {
 	}
 	var skipped []string
 	for _, c := range sorted {
-		if c.CA != "" && !add(c.CA) {
+		if c.CA != "" && (!validClassCA(c.CA) || !add(c.CA)) {
 			skipped = append(skipped, c.Name)
 		}
 	}
@@ -139,6 +139,11 @@ func Bundle(moduleCA string, classes []ClassCA) (string, []string) {
 		return "", skipped
 	}
 	return base64.StdEncoding.EncodeToString(out.Bytes()), skipped
+}
+
+func validClassCA(encoded string) bool {
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	return err == nil && pembundle.ValidateCA(data) == nil
 }
 
 func ptr[T any](a T) *T {

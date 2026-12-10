@@ -363,3 +363,20 @@ func TestUpdateNFSStorageClassPhase_RecordsReadyTransitions(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateNFSStorageClassPhase_InvalidConfiguration(t *testing.T) {
+	nsc := &v1alpha1.NFSStorageClass{ObjectMeta: metav1.ObjectMeta{Name: testNSCName, Generation: 2}}
+	cl := newStatusTestClient(t, nsc)
+	const message = "NFSStorageClass: test (tlsParameters.ca: not Base64); Such a combination of parameters is not allowed"
+	if err := updateNFSStorageClassPhase(context.Background(), cl, nil, nsc, FailedStatusPhase, message, v1alpha1.ReasonInvalidConfiguration); err != nil {
+		t.Fatal(err)
+	}
+	got := readNSC(t, cl)
+	ready := conditions.Get(got.Status.Conditions, v1alpha1.ConditionTypeReady)
+	if ready == nil || ready.Status != metav1.ConditionFalse || ready.Reason != v1alpha1.ReasonInvalidConfiguration || ready.Message != message || ready.ObservedGeneration != 2 {
+		t.Fatalf("unexpected Ready: %+v", ready)
+	}
+	if got.Status.Phase != FailedStatusPhase || got.Status.Reason != message {
+		t.Fatalf("unexpected status: %+v", got.Status)
+	}
+}

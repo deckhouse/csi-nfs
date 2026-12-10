@@ -17,11 +17,7 @@ limitations under the License.
 package validating
 
 import (
-	"bytes"
-	"crypto/x509"
 	"encoding/base64"
-	"encoding/pem"
-	"errors"
 	"fmt"
 
 	cn "github.com/deckhouse/csi-nfs/api/v1alpha1"
@@ -99,29 +95,5 @@ func ValidateCA(encoded string) error {
 	if err != nil {
 		return fmt.Errorf("not Base64: %w", err)
 	}
-	if _, ok := pembundle.NormalizeCertificates(data); ok {
-		return nil
-	}
-	found := false
-	for rest := data; ; {
-		var block *pem.Block
-		block, rest = pem.Decode(rest)
-		if block == nil {
-			if len(bytes.TrimSpace(rest)) > 0 {
-				return errors.New("holds data that is not a PEM block")
-			}
-			break
-		}
-		if block.Type != "CERTIFICATE" {
-			return fmt.Errorf("holds a PEM block of type %q, not a certificate", block.Type)
-		}
-		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
-			return fmt.Errorf("holds a certificate that does not parse: %w", err)
-		}
-		found = true
-	}
-	if !found {
-		return errors.New("holds no PEM certificate")
-	}
-	return errors.New("holds data that is not a PEM block")
+	return pembundle.ValidateCA(data)
 }

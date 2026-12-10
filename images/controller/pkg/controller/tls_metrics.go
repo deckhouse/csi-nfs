@@ -16,9 +16,8 @@ limitations under the License.
 
 // When the RPC-with-TLS certificates of this module stop being valid.
 //
-// These certificates are the one part of the module nothing rotates. The webhook
-// certificates are generated and renewed by a hook; these are typed into the
-// ModuleConfig by hand, from somebody else's CA, and they expire on a date nobody in
+// These certificates are typed into the ModuleConfig by hand, from somebody's
+// CA, and they expire on a date nobody in
 // the cluster is watching. What that looks like when it happens is not an expiry
 // message: the TLS handshake of a new mount fails, existing mounts keep working until
 // their next reconnect, and the symptom arrives hours later as mounts that fail on some

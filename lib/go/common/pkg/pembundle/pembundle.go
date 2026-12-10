@@ -21,6 +21,8 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"regexp"
 )
 
@@ -121,6 +123,36 @@ func Certificates(data []byte) []*x509.Certificate {
 		}
 	}
 	return certs
+}
+
+// ValidateCA checks that data holds a CA bundle accepted by
+// NormalizeCertificates, or a strict sequence of PEM certificates.
+func ValidateCA(data []byte) error {
+	if _, ok := NormalizeCertificates(data); ok {
+		return nil
+	}
+	found := false
+	for rest := data; ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			if len(bytes.TrimSpace(rest)) > 0 {
+				return errors.New("holds data that is not a PEM block")
+			}
+			break
+		}
+		if block.Type != certificateType {
+			return fmt.Errorf("holds a PEM block of type %q, not a certificate", block.Type)
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return fmt.Errorf("holds a certificate that does not parse: %w", err)
+		}
+		found = true
+	}
+	if !found {
+		return errors.New("holds no PEM certificate")
+	}
+	return errors.New("holds data that is not a PEM block")
 }
 
 func NormalizeCertificates(data []byte) ([]byte, bool) {

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: controller-metrics
+  namespace: d8-{{ .Chart.Name }}
+  {{- include "helm_lib_module_labels" (list . (dict "app" "controller")) | nindent 2 }}
+spec:
+  selector:
+    app: controller
+  ports:
+    - name: https-metrics
+      port: {{ .Values.csiNfs.internal.controllerMetricsProxyPort }}
+      targetPort: https-metrics

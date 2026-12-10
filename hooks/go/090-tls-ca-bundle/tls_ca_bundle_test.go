@@ -109,6 +109,24 @@ func TestBundle(t *testing.T) {
 	}
 }
 
+func TestBundleLeavesOutAnInvalidClassCA(t *testing.T) {
+	good := ca(t, "good")
+	garbage := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("not a certificate")})
+	key := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("key")})
+	bundle, skipped := Bundle("", []ClassCA{
+		{Name: "a-good", CA: b64(good)},
+		{Name: "b-garbage", CA: b64(ca(t, "mixed"), garbage)},
+		{Name: "c-key", CA: b64(ca(t, "with-key"), key)},
+		{Name: "d-trailing", CA: b64(ca(t, "trailing"), []byte("junk"))},
+	})
+	if !slices.Equal(skipped, []string{"b-garbage", "c-key"}) {
+		t.Fatalf("invalid class CAs are not reported: %v", skipped)
+	}
+	if got := subjects(t, bundle); !slices.Equal(got, []string{"good", "trailing"}) {
+		t.Fatalf("the truststore holds %v, want every CA accepted by the controller", got)
+	}
+}
+
 func TestBundleKeepsTheModuleCAAsGiven(t *testing.T) {
 	legacy := []byte("not a PEM certificate\n")
 	bundle, _ := Bundle(b64(legacy), nil)

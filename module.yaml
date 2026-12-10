@@ -6,6 +6,7 @@ descriptions:
   en: "Provides CSI for managing NFS volumes."
   ru: "Предоставляет CSI для управления NFS-томами."
 requirements:
+  kubernetes: ">= 1.30"
   deckhouse: ">= 1.72"
   modules:
     storage-foundation: ">= 1.2.1"

@@ -20,6 +20,12 @@ description: "Модуль csi-nfs: общие концепции и полож�
 StorageClass для CSI-драйвера `nfs.csi.k8s.io` создаются только через ресурс [NFSStorageClass](./cr.html#nfsstorageclass). Создание обычных ресурсов StorageClass для этого CSI-драйвера запрещено.
 {{< /alert >}}
 
+## Проверка конфигурации
+
+Модулю требуется Kubernetes 1.30 или новее. ValidatingAdmissionPolicy защищают StorageClass и проверяют настройки NFSStorageClass на совместимость с ModuleConfig csi-nfs (Module при включённом Module v2). Отказ при приёме возвращается с HTTP 403 и текстом `ValidatingAdmissionPolicy '<name>' with binding '<name>' denied request: <message>`. Метаданные и статус класса можно менять и при некорректной конфигурации.
+
+Для класса с включённым TLS или mTLS сертификаты из `spec.tlsParameters.ca` разбирает контроллер. Значение, которое проходит проверку формата ресурса, но не раскодируется в корректные сертификаты PEM, API принимает; контроллер устанавливает `status.phase: Failed` и условие `Ready=False` с причиной `InvalidConfiguration` и текстом ошибки и не создаёт и не обновляет StorageClass.
+
 ## Системные требования и рекомендации
 
 ### Требования

@@ -6,11 +6,16 @@ highlights: []
 
 # Необязательные разделы — пустые не оставлять, а удалять.
 # new_features: []
-# improvements: []
+improvements:
+  - "Проверки StorageClass и NFSStorageClass выполняются ValidatingAdmissionPolicy внутри kube-apiserver вместо validating-вебхуков в поде контроллера, с прежними правилами и сообщениями. Недоступный контроллер больше не блокирует создание и изменение StorageClass в кластере. Сервер вебхуков и его сертификаты удалены. Проверки NFSStorageClass на совместимость с настройками модуля и настроек модуля со всеми NFSStorageClass тоже выполняются ValidatingAdmissionPolicy."
+  - "Сертификаты CA в `spec.tlsParameters.ca` у NFSStorageClass проверяет контроллер: некорректный CA принимается API, класс получает `Ready=False` с новой причиной `InvalidConfiguration` и не попадает в хранилище доверенных сертификатов на узлах, а его StorageClass не создаётся и не обновляется. Остальные ошибки конфигурации класса получают ту же причину вместо `ReconcileFailed`."
 # fixes: []
-# security: []
-# breaking: []
-# upgrade_notes: []
+security:
+  - "Задать `spec.tlsParameters.ca` в NFSStorageClass теперь может только администратор кластера. CA каждого класса попадает в доверенные на всех узлах и используется в TLS-рукопожатиях ядра всех модулей хранения, поэтому `ClusterEditor` или менеджер модуля, создавший класс со своим CA, мог добиться доверия к любому имени сервера, в том числе к NFS-серверу другого класса. ValidatingAdmissionPolicy отклоняет новый класс с CA и изменение, которое добавляет или меняет CA, если автору запроса нельзя создавать `KernelTrustedCA` модуля storage-foundation; пока не установлен storage-foundation с этой ролью, проверку проходит только `cluster-admin`. У существующих классов CA сохраняется, а остальные поля и удаление CA по-прежнему доступны `ClusterEditor`."
+breaking:
+  - "Требуется Kubernetes 1.30 или новее. Отказ в admission теперь возвращается с HTTP 403 от ValidatingAdmissionPolicy."
+upgrade_notes:
+  - "Во время обновления, пока Helm не удалит старые ValidatingWebhookConfiguration модуля, операции со StorageClass в кластере могут несколько секунд завершаться ошибкой подключения к вебхуку; повторите их."
 # known_issues: []
 # docs: []
 # dependencies:

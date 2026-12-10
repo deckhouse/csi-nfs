@@ -18,7 +18,7 @@ limitations under the License.
 // RootSquash condition of NFSStorageClasses.
 //
 // It lives there because it has to mount the export: the module controller
-// runs unprivileged and the webhook answers synchronously, while the CSI
+// runs unprivileged, while the CSI
 // controller Pod is privileged, runs in the host network next to the tlshd of
 // the CSI node Pod that RPC-with-TLS handshakes go to, and ships the same
 // mount.nfs the driver mounts the volumes with.

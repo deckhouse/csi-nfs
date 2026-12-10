@@ -138,7 +138,7 @@ func RunNFSStorageClassWatcherController(
 
 				if err := commonvalidating.ValidateNFSStorageClass(nfsModuleConfig, nsc); err != nil {
 					log.Error("invalid NFSStorageClass", logger.Err(err))
-					upError := updateNFSStorageClassPhase(ctx, cl, recorder, nsc, FailedStatusPhase, err.Error())
+					upError := updateNFSStorageClassPhase(ctx, cl, recorder, nsc, FailedStatusPhase, err.Error(), v1alpha1.ReasonInvalidConfiguration)
 					if upError != nil {
 						upError = fmt.Errorf("[NFSStorageClassReconciler] invalid NFSStorageClass %s: %w", nsc.Name, upError)
 						err = errors.Join(err, upError)

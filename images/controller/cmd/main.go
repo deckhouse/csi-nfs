@@ -41,12 +41,10 @@ import (
 	"github.com/deckhouse/csi-nfs/images/controller/pkg/config"
 	"github.com/deckhouse/csi-nfs/images/controller/pkg/controller"
 	"github.com/deckhouse/csi-nfs/images/controller/pkg/kubutils"
-	"github.com/deckhouse/csi-nfs/images/webhooks/handlers"
 	commonfeature "github.com/deckhouse/csi-nfs/lib/go/common/pkg/feature"
 	d8commonapi "github.com/deckhouse/sds-common-lib/api/v1alpha1"
 	"github.com/deckhouse/sds-common-lib/logger"
 	"github.com/deckhouse/sds-common-lib/monitoring/metricsauth"
-	"github.com/deckhouse/sds-common-lib/webhookserver"
 )
 
 var (
@@ -176,24 +174,6 @@ func main() {
 			log.Error(fmt.Sprintf("unable to add %s", controller.TLSCertificateMetricsName), logger.Err(err))
 			os.Exit(1)
 		}
-	}
-
-	webhookOpts, webhooksEnabled, err := webhookserver.OptionsFromEnv()
-	if err != nil {
-		log.Error("unable to read the webhook server configuration", logger.Err(err))
-		os.Exit(1)
-	}
-	if webhooksEnabled {
-		hs, err := handlers.Handlers(baseLog.Named("webhooks"))
-		if err != nil {
-			log.Error("unable to create the webhook handlers", logger.Err(err))
-			os.Exit(1)
-		}
-		if err = webhookserver.Add(mgr, webhookOpts, hs); err != nil {
-			log.Error("unable to add the webhook server", logger.Err(err))
-			os.Exit(1)
-		}
-		log.Info("serving the admission webhooks", "port", webhookOpts.Port, "certDir", webhookOpts.CertDir)
 	}
 
 	if err = controller.RegisterReadinessMetric(mgr, baseLog.Named("readiness")); err != nil {

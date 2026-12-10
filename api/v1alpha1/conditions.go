@@ -50,6 +50,8 @@ const (
 	ConditionTypeRootSquash = "RootSquash"
 )
 
+const ReasonInvalidConfiguration = "InvalidConfiguration"
+
 // Reasons of the RootSquash condition.
 const (
 	// True: the file the probe created is owned by another user, and the

@@ -20,15 +20,12 @@ const (
 	ModuleName       string = "csiNfs"
 	ModuleNamespace  string = "d8-csi-nfs"
 	ModulePluralName string = "csi-nfs"
-	WebhookCertCn    string = "webhooks"
 	SchedulerCertCn  string = "scheduler-extender"
 )
 
 var AllowedProvisioners = []string{
 	"nfs.csi.k8s.io",
 }
-
-var WebhookConfigurationsToDelete = []string{}
 
 var CRGVKsForFinalizerRemoval = []CRGVK{
 	{Group: "storage.deckhouse.io", Version: "v1alpha1", Kind: "NFSStorageClass", Namespaced: false},

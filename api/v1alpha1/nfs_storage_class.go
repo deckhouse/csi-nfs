@@ -124,7 +124,7 @@ type NFSStorageClassSpec struct {
 
 // +k8s:deepcopy-gen=true
 type NFSStorageClassTLSParameters struct {
-	// Root certificate in PEM format, encoded in Base64, that verifies the certificate of the NFS server of this class. The nodes trust it together with the CAs of the other classes and `tlsParameters.ca` of the module: the truststore of a node is one for all its mounts, so a class adds a CA rather than limiting which servers its volumes trust.
+	// Root certificate in PEM format, encoded in Base64, that verifies the certificate of the NFS server of this class. The nodes trust it together with the CAs of the other classes and `tlsParameters.ca` of the module: the truststore of a node is one for all its mounts, so a class adds a CA rather than limiting which servers its volumes trust. Only cluster administrators may set or change it: a CA the nodes trust can vouch for any server name.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9+/]*={0,2}$`
 	CA string `json:"ca"`

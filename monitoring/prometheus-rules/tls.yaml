@@ -39,9 +39,8 @@
           The `{{ $labels.kind }}` certificate `{{ $labels.subject }}` (serial `{{ $labels.serial }}`) used for
           RPC-with-TLS expires in less than fourteen days.
 
-          Nothing renews it. Unlike the webhook certificates of this module, which a hook generates and
-          reissues, this one was configured by hand in the ModuleConfig and expires on the date its issuer
-          gave it.
+          Nothing renews it. It was configured by hand in the ModuleConfig and expires on the date
+          its issuer gave it.
 
           `kind="ca"` is the truststore that verifies the NFS server, and it is the more expensive one to
           lose: it is needed for every TLS mount, `mtls` or not. `kind="client"` is the certificate the

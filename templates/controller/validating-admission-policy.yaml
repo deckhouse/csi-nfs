@@ -1,0 +1,168 @@
+{{- $moduleV2 := .Values.global.moduleV2Enabled | default false }}
+{{- $moduleKind := ternary "Module" "ModuleConfig" $moduleV2 }}
+{{- $moduleVersion := ternary "v1beta1" "v1alpha1" $moduleV2 }}
+{{- range $direction := list "class" "module" }}
+{{- $name := printf "d8-csi-nfs-%s-configuration" $direction }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}
+  {{- include "helm_lib_module_labels" (list $) | nindent 2 }}
+spec:
+  failurePolicy: Fail
+  paramKind:
+    {{- if eq $direction "class" }}
+    apiVersion: deckhouse.io/{{ $moduleVersion }}
+    kind: {{ $moduleKind }}
+    {{- else }}
+    apiVersion: storage.deckhouse.io/v1alpha1
+    kind: NFSStorageClass
+    {{- end }}
+  matchConstraints:
+    resourceRules:
+      - operations: [CREATE, UPDATE]
+        {{- if eq $direction "class" }}
+        apiGroups: [storage.deckhouse.io]
+        apiVersions: [v1alpha1]
+        resources: [nfsstorageclasses]
+        {{- else }}
+        apiGroups: [deckhouse.io]
+        apiVersions: [{{ $moduleVersion }}]
+        resources: [{{ ternary "modules" "moduleconfigs" $moduleV2 }}]
+        resourceNames: [csi-nfs]
+        {{- end }}
+        scope: Cluster
+  matchConditions:
+    {{- if eq $direction "class" }}
+    - name: not-deleting
+      expression: '!has(object.metadata.deletionTimestamp)'
+    - name: spec-changed
+      expression: 'request.operation != "UPDATE" || object.spec != oldObject.spec'
+    {{- else }}
+    - name: csi-nfs
+      expression: 'object.metadata.name == "csi-nfs"'
+    - name: settings-changed
+      expression: >-
+        request.operation != "UPDATE" ||
+        has(object.spec.settings) != has(oldObject.spec.settings) ||
+        (has(object.spec.settings) && has(oldObject.spec.settings) && object.spec.settings != oldObject.spec.settings)
+    {{- if $moduleV2 }}
+    - name: non-deckhouse-user
+      expression: 'request.userInfo.username != "system:serviceaccount:d8-system:deckhouse"'
+    {{- end }}
+    {{- end }}
+  variables:
+    - name: class
+      expression: {{ ternary "object" "params" (eq $direction "class") }}
+    - name: module
+      expression: {{ ternary "params" "object" (eq $direction "class") }}
+    - name: settings
+      expression: 'has(variables.module.spec.settings) ? dyn(variables.module.spec.settings) : dyn({})'
+    - name: v3
+      expression: 'has(variables.class.spec.connection.nfsVersion) && variables.class.spec.connection.nfsVersion == "3"'
+    - name: tls
+      expression: 'has(variables.class.spec.connection.tls) && variables.class.spec.connection.tls'
+    - name: mtls
+      expression: 'has(variables.class.spec.connection.mtls) && variables.class.spec.connection.mtls'
+    {{- if $.Values.csiNfs.internal.featureTLSEnabled }}
+    - name: moduleTLS
+      expression: >-
+        has(variables.settings.tlsParameters) && type(variables.settings.tlsParameters) == map
+        ? variables.settings.tlsParameters : dyn({})
+    - name: moduleMTLS
+      expression: >-
+        has(variables.moduleTLS.mtls) && type(variables.moduleTLS.mtls) == map
+        ? variables.moduleTLS.mtls : dyn({})
+    - name: moduleCA
+      expression: >-
+        has(variables.moduleTLS.ca) && type(variables.moduleTLS.ca) == string && variables.moduleTLS.ca != ""
+    - name: classCA
+      expression: >-
+        has(variables.class.spec.tlsParameters) && has(variables.class.spec.tlsParameters.ca) && variables.class.spec.tlsParameters.ca != ""
+    - name: clientCert
+      expression: >-
+        has(variables.moduleMTLS.clientCert) && type(variables.moduleMTLS.clientCert) == string && variables.moduleMTLS.clientCert != ""
+    - name: clientKey
+      expression: >-
+        has(variables.moduleMTLS.clientKey) && type(variables.moduleMTLS.clientKey) == string && variables.moduleMTLS.clientKey != ""
+    {{- end }}
+  validations:
+    - expression: '!variables.v3 || has(variables.settings.v3support)'
+      messageExpression: >-
+        '{{ $moduleKind }}: ' + variables.module.metadata.name + ' (the v3support parameter is missing); NFSStorageClass: ' + variables.class.metadata.name + ' (nfsVersion is set to 3); Such a combination of parameters is not allowed'
+      reason: Forbidden
+    - expression: >-
+        !variables.v3 || !has(variables.settings.v3support) ||
+        type(variables.settings.v3support) != bool || variables.settings.v3support != false
+      messageExpression: >-
+        '{{ $moduleKind }}: ' + variables.module.metadata.name + ' (the v3support parameter is disabled); NFSStorageClass: ' + variables.class.metadata.name + ' (nfsVersion is set to 3); Such a combination of parameters is not allowed'
+      reason: Forbidden
+    {{- if $.Values.csiNfs.internal.featureTLSEnabled }}
+    - expression: '!(variables.tls || variables.mtls) || variables.moduleCA || variables.classCA'
+      messageExpression: >-
+        '{{ $moduleKind }}: ' + variables.module.metadata.name + ' (the tlsParameters.ca parameter is either missing or has a zero length); NFSStorageClass: ' + variables.class.metadata.name + ' (tls or mtls is enabled, and the class has no tlsParameters.ca of its own); Such a combination of parameters is not allowed'
+      reason: Forbidden
+    - expression: '!variables.mtls || variables.clientCert == variables.clientKey'
+      messageExpression: >-
+        '{{ $moduleKind }}: ' + variables.module.metadata.name + ' (tlsParameters.mtls sets only one of clientCert and clientKey); NFSStorageClass: ' + variables.class.metadata.name + ' (mtls is enabled); Such a combination of parameters is not allowed'
+      reason: Forbidden
+    {{- else }}
+    - expression: >-
+        !variables.tls && !variables.mtls && !has(variables.class.spec.tlsParameters) && !has(variables.settings.tlsParameters)
+      messageExpression: >-
+        'RPC-with-TLS related parameters are not allowed because the TLS feature is not available in your edition'
+      reason: Forbidden
+    {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}
+  {{- include "helm_lib_module_labels" (list $) | nindent 2 }}
+spec:
+  policyName: {{ $name }}
+  paramRef:
+    {{- if eq $direction "class" }}
+    name: csi-nfs
+    {{- else }}
+    selector: {}
+    {{- end }}
+    parameterNotFoundAction: Allow
+  validationActions: [Deny]
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: d8-csi-nfs-class-ca
+  {{- include "helm_lib_module_labels" (list $) | nindent 2 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - operations: [CREATE, UPDATE]
+        apiGroups: [storage.deckhouse.io]
+        apiVersions: [v1alpha1]
+        resources: [nfsstorageclasses]
+        scope: Cluster
+  matchConditions:
+    - name: sets-ca
+      expression: >-
+        has(object.spec.tlsParameters) && has(object.spec.tlsParameters.ca) && object.spec.tlsParameters.ca != "" &&
+        (request.operation == "CREATE" ||
+        !has(oldObject.spec.tlsParameters) || !has(oldObject.spec.tlsParameters.ca) ||
+        oldObject.spec.tlsParameters.ca != object.spec.tlsParameters.ca)
+  validations:
+    - expression: "authorizer.group('storage-foundation.deckhouse.io').resource('kerneltrustedcas').check('create').allowed()"
+      message: 'only cluster administrators may set spec.tlsParameters.ca: every node trusts this CA for the kernel TLS handshakes of all storage modules, so it can vouch for any server name'
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: d8-csi-nfs-class-ca
+  {{- include "helm_lib_module_labels" (list $) | nindent 2 }}
+spec:
+  policyName: d8-csi-nfs-class-ca
+  validationActions: [Deny]

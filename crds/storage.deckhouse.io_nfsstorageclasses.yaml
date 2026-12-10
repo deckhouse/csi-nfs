@@ -212,7 +212,9 @@ spec:
                       The nodes trust it together with the CAs of the other classes
                       and `tlsParameters.ca` of the module: the truststore of a node
                       is one for all its mounts, so a class adds a CA rather than
-                      limiting which servers its volumes trust.'
+                      limiting which servers its volumes trust. Only cluster administrators
+                      may set or change it: a CA the nodes trust can vouch for any
+                      server name.'
                     minLength: 1
                     pattern: ^[A-Za-z0-9+/]*={0,2}$
                     type: string

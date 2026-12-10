@@ -4,7 +4,6 @@ go 1.27.5
 
 require (
 	github.com/deckhouse/csi-nfs/api v0.0.0-20250213115525-4785a9da80db
-	github.com/deckhouse/csi-nfs/images/webhooks v0.0.0-00010101000000-000000000000
 	github.com/deckhouse/csi-nfs/lib/go/common v0.0.0-20250213115525-4785a9da80db
 	github.com/deckhouse/sds-common-lib v0.28.0
 	github.com/google/go-cmp v0.7.0
@@ -25,8 +24,6 @@ require (
 replace github.com/deckhouse/csi-nfs/api => ../../api
 
 replace github.com/deckhouse/csi-nfs/lib/go/common => ../../lib/go/common
-
-replace github.com/deckhouse/csi-nfs/images/webhooks => ../webhooks
 
 require (
 	github.com/DataDog/gostackparse v0.7.0 // indirect
@@ -71,7 +68,6 @@ require (
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.0 // indirect
 	github.com/prometheus/procfs v0.22.0 // indirect
-	github.com/slok/kubewebhook/v2 v2.7.0 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect

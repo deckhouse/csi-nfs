@@ -19,23 +19,6 @@ properties:
         default: ""
         description: |
           The CAs that verify the NFS servers, PEM encoded in Base64: tlsParameters.ca of the module and spec.tlsParameters.ca of every NFSStorageClass, gathered by a hook. Empty when no CA is configured, and then tlshd does not run.
-      customWebhookCert:
-        type: object
-        default: {}
-        x-required-for-helm:
-          - crt
-          - key
-          - ca
-        properties:
-          crt:
-            type: string
-            x-examples: ["YjY0ZW5jX3N0cmluZwo="]
-          key:
-            type: string
-            x-examples: ["YjY0ZW5jX3N0cmluZwo="]
-          ca:
-            type: string
-            x-examples: ["YjY0ZW5jX3N0cmluZwo="]
       clientTLS:
         type: object
         default: {}

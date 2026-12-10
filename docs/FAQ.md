@@ -26,6 +26,7 @@ The controller exports the same as the `csi_nfs_resource_ready` metric. When `Re
 |---|---|---|---|
 | Class | `Reconciled` | `Ready=True`. The StorageClass, the mount-options Secret and the VolumeSnapshotClass of the class are in place. | Nothing. |
 | Class | `Pending` | The controller has not reached a verdict yet. | A new resource passes it within minutes. If it stays, check that the controller pod in the `d8-csi-nfs` namespace is running. |
+| Class | `InvalidConfiguration` | The class settings fail validation, including malformed Base64, PEM or X.509 in `spec.tlsParameters.ca`. The StorageClass is not created or updated. | Correct the configuration named in the message. |
 | Class | `ReconcileFailed` | The StorageClass, the mount-options Secret or the VolumeSnapshotClass could not be created or updated: a StorageClass of the same name belongs to another provisioner, a Secret of that name is not managed by the module, or the API request failed. | Read the message. Remove the StorageClass or the Secret that is in the way. |
 
 ## Why does csi-nfs have no storage connection resource?

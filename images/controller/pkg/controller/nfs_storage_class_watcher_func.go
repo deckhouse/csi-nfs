@@ -566,7 +566,7 @@ func isIgnoredLabelKey(key string, ignoredPrefixes []string) bool {
 //
 // A write that moves Ready records an Event on the NFSStorageClass through
 // recorder, which may be nil.
-func updateNFSStorageClassPhase(ctx context.Context, cl client.Client, recorder conditions.EventRecorder, nsc *v1alpha1.NFSStorageClass, phase, reason string) error {
+func updateNFSStorageClassPhase(ctx context.Context, cl client.Client, recorder conditions.EventRecorder, nsc *v1alpha1.NFSStorageClass, phase, reason string, conditionReason ...string) error {
 	// The generation that was actually reconciled. Taken from the object the
 	// caller reconciled rather than from the one read inside UpdateStatus: if
 	// the spec changed in between, observedGeneration must still point at the
@@ -583,6 +583,9 @@ func updateNFSStorageClassPhase(ctx context.Context, cl client.Client, recorder 
 	if phase != CreatedStatusPhase {
 		cond.Status = metav1.ConditionFalse
 		cond.Reason = conditions.ReasonReconcileFailed
+	}
+	if len(conditionReason) > 0 {
+		cond.Reason = conditionReason[0]
 	}
 	if cond.Message == "" {
 		// The success path passes no reason, and a condition with an empty

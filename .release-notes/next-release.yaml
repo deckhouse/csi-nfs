@@ -6,11 +6,16 @@ highlights: []
 
 # Optional sections — delete rather than leave empty.
 # new_features: []
-# improvements: []
+improvements:
+  - "The StorageClass and NFSStorageClass checks run as ValidatingAdmissionPolicies inside kube-apiserver instead of validating webhooks in the controller Pod, with the same rules and messages. An unavailable controller no longer blocks creating and changing StorageClasses in the cluster. The webhook server and its certificates are removed. The checks of NFSStorageClass against the module settings, and of the module settings against every NFSStorageClass, are ValidatingAdmissionPolicies as well."
+  - "The CA certificates in `spec.tlsParameters.ca` of an NFSStorageClass are checked by the controller: an invalid CA is accepted by the API, the class gets `Ready=False` with the new reason `InvalidConfiguration` and is left out of the node truststore, and its StorageClass is not created or updated. Other configuration errors of the class get the same reason instead of `ReconcileFailed`."
 # fixes: []
-# security: []
-# breaking: []
-# upgrade_notes: []
+security:
+  - "Only cluster administrators can now set `spec.tlsParameters.ca` of an NFSStorageClass. Every node trusts the CA of every class for the kernel TLS handshakes of all storage modules, so a `ClusterEditor` or a manager of the module who could create a class with a CA could have any server name trusted, including the NFS server of another class. A ValidatingAdmissionPolicy rejects a new class with a CA, or an update that adds or changes the CA, unless the author may create `KernelTrustedCA` of storage-foundation; until a storage-foundation with that role is installed, only `cluster-admin` passes. Existing classes keep their CA, and their other fields and the removal of the CA stay available to `ClusterEditor`."
+breaking:
+  - "Kubernetes 1.30 or newer is required. Admission denials now return HTTP 403 from a ValidatingAdmissionPolicy."
+upgrade_notes:
+  - "During the upgrade, until Helm removes the old ValidatingWebhookConfigurations of the module, StorageClass operations in the cluster can fail for a few seconds with a webhook connection error; retry them."
 # known_issues: []
 # docs: []
 # dependencies:

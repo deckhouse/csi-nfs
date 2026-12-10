@@ -20,6 +20,12 @@ The `csi-nfs` module provides the following capabilities:
 StorageClasses for the CSI driver `nfs.csi.k8s.io` are created only through the [NFSStorageClass](./cr.html#nfsstorageclass) resource. Creating regular StorageClass resources for this CSI driver is prohibited.
 {{< /alert >}}
 
+## Configuration validation
+
+The module requires Kubernetes 1.30 or newer. ValidatingAdmissionPolicies protect StorageClasses and check NFSStorageClass settings against the csi-nfs ModuleConfig (Module in Module v2). Admission denials return HTTP 403 with `ValidatingAdmissionPolicy '<name>' with binding '<name>' denied request: <message>`. Changes to class metadata and status remain possible when its configuration is invalid.
+
+For a class with TLS or mTLS enabled, the controller parses the certificates in `spec.tlsParameters.ca`. A value that passes the format check of the resource but does not decode to valid PEM certificates is accepted by the API; the controller then sets `status.phase: Failed` and the `Ready=False` condition with reason `InvalidConfiguration` and the error in its message, and does not create or update the StorageClass.
+
 ## System requirements and recommendations
 
 ### Requirements

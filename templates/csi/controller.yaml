@@ -95,8 +95,8 @@ storage.deckhouse.io/csi-nfs-node: ""
 
 {{- /*
   The root-squash probe publishes the RootSquash condition of NFSStorageClasses
-  (images/root-squash-probe). It has to mount the export as root, which neither the
-  unprivileged module controller nor the webhook can, so it runs here: privileged, in
+  (images/root-squash-probe). It has to mount the export as root, which the
+  unprivileged module controller cannot, so it runs here: privileged, in
   the host network where the RPC-with-TLS handshakes reach the tlshd of the CSI node
   Pod, and on the same nodes. Only the leader of the replicas probes.
 
