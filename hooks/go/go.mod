@@ -6,7 +6,7 @@ require (
 	github.com/deckhouse/csi-nfs/api v0.0.0-20250314071217-91b1f5b52e17
 	github.com/deckhouse/csi-nfs/lib/go/common v0.0.0-00010101000000-000000000000
 	github.com/deckhouse/sds-common-lib v0.28.0
-	github.com/deckhouse/module-sdk v0.13.1
+	github.com/deckhouse/module-sdk v0.14.1
 	github.com/kubernetes-csi/external-snapshotter/client/v8 v8.7.0
 	k8s.io/api v0.37.3
 	k8s.io/apiextensions-apiserver v0.37.3
