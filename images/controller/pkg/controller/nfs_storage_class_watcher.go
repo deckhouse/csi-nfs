@@ -42,6 +42,7 @@ import (
 	commonvalidating "github.com/deckhouse/csi-nfs/lib/go/common/pkg/validating"
 	d8commonapi "github.com/deckhouse/sds-common-lib/api/v1alpha1"
 	"github.com/deckhouse/sds-common-lib/conditions"
+	"github.com/deckhouse/sds-common-lib/inuse"
 	"github.com/deckhouse/sds-common-lib/logger"
 )
 
@@ -154,15 +155,24 @@ func RunNFSStorageClassWatcherController(
 				return reconcile.Result{}, err
 			}
 
-			shouldRequeue, err := RunEventReconcile(ctx, cl, recorder, log, scList, nsc, cfg.ControllerNamespace, cfg.StorageClassLabelIgnoredPrefixes)
+			shouldRequeue, err := RunEventReconcile(ctx, cl, apiReader, recorder, log, scList, nsc, cfg.ControllerNamespace, cfg.StorageClassLabelIgnoredPrefixes)
 			if err != nil {
 				log.Error(fmt.Sprintf("an error occurred while reconciles the NFSStorageClass, name: %s", nsc.Name), logger.Err(err))
 			}
 
 			if shouldRequeue {
+				// A StorageClass still used by a PersistentVolume or an unbound
+				// PersistentVolumeClaim is retried on the longer interval: nothing
+				// but this timer notices that dependent going away, and the regular
+				// interval would otherwise re-list PVs and PVCs cluster-wide every
+				// few seconds for as long as the volume stays in use.
+				interval := cfg.RequeueStorageClassInterval
+				if inuse.IsInUse(err) {
+					interval = cfg.RequeueStorageClassInUseInterval
+				}
 				log.Warn(fmt.Sprintf("reconciler will requeue the request, name: %s", request.Name))
 				return reconcile.Result{
-					RequeueAfter: cfg.RequeueStorageClassInterval * time.Second,
+					RequeueAfter: interval * time.Second,
 				}, nil
 			}
 
@@ -218,7 +228,7 @@ func RunNFSStorageClassWatcherController(
 	return c, nil
 }
 
-func RunEventReconcile(ctx context.Context, cl client.Client, recorder conditions.EventRecorder, log logger.Logger, scList *v1.StorageClassList, nsc *v1alpha1.NFSStorageClass, controllerNamespace string, ignoredLabelPrefixes []string) (shouldRequeue bool, err error) {
+func RunEventReconcile(ctx context.Context, cl client.Client, apiReader client.Reader, recorder conditions.EventRecorder, log logger.Logger, scList *v1.StorageClassList, nsc *v1alpha1.NFSStorageClass, controllerNamespace string, ignoredLabelPrefixes []string) (shouldRequeue bool, err error) {
 	log = log.Named("runEventReconcile")
 
 	added, err := addFinalizerIfNotExists(ctx, cl, nsc, NFSStorageClassControllerFinalizerName)
@@ -238,13 +248,13 @@ func RunEventReconcile(ctx context.Context, cl client.Client, recorder condition
 		shouldRequeue, err = reconcileStorageClassCreateFunc(ctx, cl, recorder, log, newSC, nsc)
 	case RecreateReconcile:
 		log.Debug(fmt.Sprintf("RecreateReconcile starts reconciliataion of StorageClass, name: %s", nsc.Name))
-		shouldRequeue, err = reconcileStorageClassRecreateFunc(ctx, cl, recorder, log, oldSC, newSC, nsc)
+		shouldRequeue, err = reconcileStorageClassRecreateFunc(ctx, cl, apiReader, recorder, log, oldSC, newSC, nsc)
 	case UpdateReconcile:
 		log.Debug(fmt.Sprintf("UpdateReconcile starts reconciliataion of StorageClass, name: %s", nsc.Name))
 		shouldRequeue, err = reconcileStorageClassUpdateFunc(ctx, cl, recorder, log, oldSC, newSC, nsc)
 	case DeleteReconcile:
 		log.Debug(fmt.Sprintf("DeleteReconcile starts reconciliataion of StorageClass, name: %s", nsc.Name))
-		shouldRequeue, err = reconcileStorageClassDeleteFunc(ctx, cl, recorder, log, oldSC, nsc)
+		shouldRequeue, err = reconcileStorageClassDeleteFunc(ctx, cl, apiReader, recorder, log, oldSC, nsc)
 	default:
 		log.Debug(fmt.Sprintf("StorageClass for NFSStorageClass %s should not be reconciled", nsc.Name))
 	}
@@ -283,7 +293,7 @@ func RunEventReconcile(ctx context.Context, cl client.Client, recorder condition
 		shouldRequeue, err = reconcileSecretUpdateFunc(ctx, cl, recorder, log, secretList, nsc, controllerNamespace)
 	case DeleteReconcile:
 		log.Debug(fmt.Sprintf("DeleteReconcile starts reconciliataion of Secret, name: %s", SecretForMountOptionsPrefix+nsc.Name))
-		shouldRequeue, err = reconcileSecretDeleteFunc(ctx, cl, recorder, log, secretList, nsc)
+		shouldRequeue, err = reconcileSecretDeleteFunc(ctx, cl, apiReader, recorder, log, secretList, nsc)
 	default:
 		log.Debug(fmt.Sprintf("secret %q should not be reconciled", SecretForMountOptionsPrefix+nsc.Name))
 	}

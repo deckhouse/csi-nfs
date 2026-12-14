@@ -24,6 +24,7 @@ import (
 	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
@@ -42,11 +43,18 @@ const (
 )
 
 var (
-	nfsNodeLabels                      = map[string]string{NFSNodeLabelKey: ""}
-	NFSNodeSelector                    = map[string]string{NFSNodeLabelKey: ""}
-	CSIControllerLabel                 = map[string]string{"app": "csi-controller"}
-	CSINodeLabel                       = map[string]string{"app": "csi-nfs"}
-	csiNFSExternalSnapshotterLeaseName = "external-snapshotter-leader-nfs-csi-k8s-io"
+	nfsNodeLabels      = map[string]string{NFSNodeLabelKey: ""}
+	NFSNodeSelector    = map[string]string{NFSNodeLabelKey: ""}
+	CSIControllerLabel = map[string]string{"app": "csi-controller"}
+	CSINodeLabel       = map[string]string{"app": "csi-nfs"}
+	// csiNFSExternalSnapshotterLeaseName must match the lease external-snapshotter
+	// actually creates: "external-snapshotter-leader-" followed by the driver name
+	// with only "/" replaced by "-" (external-snapshotter does not touch any other
+	// character). Replacing the dots too, as an earlier value of this constant did,
+	// means the lease is never found: GetCCSIControllerNodeName then errors on every
+	// pass that has at least one csi-controller Pod, and ReconcileNodeSelector aborts
+	// before it removes a label from any node, not only from the controller's own.
+	csiNFSExternalSnapshotterLeaseName = "external-snapshotter-leader-nfs.csi.k8s.io"
 	ModulePodSelectorList              = []map[string]string{
 		CSIControllerLabel,
 		CSINodeLabel,
@@ -439,18 +447,11 @@ func GetPodsMapWithNFSVolume(ctx context.Context, clusterWideClient client.Reade
 			for j := 0; j < len(pod.Spec.Volumes); j++ {
 				volume := &pod.Spec.Volumes[j]
 				log.Debug(fmt.Sprintf("check volume %s for pod %s/%s.", volume.Name, pod.Namespace, pod.Name))
-				if volume.PersistentVolumeClaim == nil {
-					continue
-				}
-				log.Debug(fmt.Sprintf("check pvc %s for pod %s/%s.", volume.PersistentVolumeClaim.ClaimName, pod.Namespace, pod.Name))
-				pvc := &corev1.PersistentVolumeClaim{}
-				err := clusterWideClient.Get(ctx, client.ObjectKey{Namespace: pod.Namespace, Name: volume.PersistentVolumeClaim.ClaimName}, pvc)
+				usesNFS, err := podVolumeUsesNFS(ctx, clusterWideClient, pod, volume)
 				if err != nil {
-					err = fmt.Errorf("[GetPodsMapWithNFSVolume] Failed get pvc %s/%s for pod %s/%s: %w", pod.Namespace, volume.PersistentVolumeClaim.ClaimName, pod.Namespace, pod.Name, err)
 					return nil, err
 				}
-
-				if pvc.Annotations["volume.kubernetes.io/storage-provisioner"] == NFSStorageClassProvisioner {
+				if usesNFS {
 					log.Debug(fmt.Sprintf("pod %s/%s has volume with NFS storage provisioner. Append pod to podsMapWithNFSVolume on node %s.", pod.Namespace, pod.Name, pod.Spec.NodeName))
 					podsMapWithNFSVolume[pod.Spec.NodeName] = append(podsMapWithNFSVolume[pod.Spec.NodeName], *pod)
 					break
@@ -770,4 +771,48 @@ func ReconcileModulePods(
 func isPodMatchLabels(pod *corev1.Pod, labelsMap map[string]string) bool {
 	selector := labels.SelectorFromSet(labelsMap)
 	return selector.Matches(labels.Set(pod.Labels))
+}
+
+// podVolumeUsesNFS reports whether a pod volume is served by the NFS CSI
+// driver. The driver does not require attachment, so no VolumeAttachment
+// records which node mounts a volume; the pod itself is the only evidence.
+// A PVC counts when it was provisioned by the driver or is bound to a PV of
+// the driver, which also covers statically provisioned volumes that carry no
+// provisioner annotation. An inline CSI volume of the driver counts as well,
+// and so does a generic ephemeral volume, through the claim Kubernetes
+// creates for it under the name <pod>-<volume>.
+func podVolumeUsesNFS(ctx context.Context, cl client.Reader, pod *corev1.Pod, volume *corev1.Volume) (bool, error) {
+	var claimName string
+	switch {
+	case volume.CSI != nil:
+		return volume.CSI.Driver == NFSStorageClassProvisioner, nil
+	case volume.PersistentVolumeClaim != nil:
+		claimName = volume.PersistentVolumeClaim.ClaimName
+	case volume.Ephemeral != nil:
+		claimName = pod.Name + "-" + volume.Name
+	default:
+		return false, nil
+	}
+
+	pvc := &corev1.PersistentVolumeClaim{}
+	if err := cl.Get(ctx, client.ObjectKey{Namespace: pod.Namespace, Name: claimName}, pvc); err != nil {
+		if volume.Ephemeral != nil && apierrors.IsNotFound(err) {
+			// The claim of an ephemeral volume is created before the pod
+			// starts; until then nothing is mounted on the node.
+			return false, nil
+		}
+		return false, fmt.Errorf("[GetPodsMapWithNFSVolume] Failed get pvc %s/%s for pod %s/%s: %w", pod.Namespace, claimName, pod.Namespace, pod.Name, err)
+	}
+	if pvc.Annotations["volume.kubernetes.io/storage-provisioner"] == NFSStorageClassProvisioner {
+		return true, nil
+	}
+	if pvc.Spec.VolumeName == "" {
+		return false, nil
+	}
+
+	pv := &corev1.PersistentVolume{}
+	if err := cl.Get(ctx, client.ObjectKey{Name: pvc.Spec.VolumeName}, pv); err != nil {
+		return false, fmt.Errorf("[GetPodsMapWithNFSVolume] Failed get pv %s for pvc %s/%s: %w", pvc.Spec.VolumeName, pod.Namespace, pvc.Name, err)
+	}
+	return pv.Spec.CSI != nil && pv.Spec.CSI.Driver == NFSStorageClassProvisioner, nil
 }

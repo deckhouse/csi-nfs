@@ -17,10 +17,10 @@ limitations under the License.
 package controller
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -32,11 +32,13 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/deckhouse/csi-nfs/api/v1alpha1"
 	commonfeature "github.com/deckhouse/csi-nfs/lib/go/common/pkg/feature"
 	"github.com/deckhouse/sds-common-lib/conditions"
+	"github.com/deckhouse/sds-common-lib/inuse"
 	"github.com/deckhouse/sds-common-lib/logger"
 )
 
@@ -72,6 +74,7 @@ func reconcileStorageClassCreateFunc(
 func reconcileStorageClassRecreateFunc(
 	ctx context.Context,
 	cl client.Client,
+	apiReader client.Reader,
 	recorder conditions.EventRecorder,
 	log logger.Logger,
 	oldSC *storagev1.StorageClass,
@@ -82,10 +85,14 @@ func reconcileStorageClassRecreateFunc(
 
 	log.Info(fmt.Sprintf("starts for NFSStorageClass %q", nsc.Name))
 
-	err := recreateStorageClass(ctx, cl, oldSC, newSC)
+	err := recreateStorageClass(ctx, cl, apiReader, oldSC, newSC)
 	if err != nil {
 		err = fmt.Errorf("[reconcileStorageClassRecreateFunc] unable to recreate a Storage Class %s: %w", newSC.Name, err)
-		upError := updateNFSStorageClassPhase(ctx, cl, recorder, nsc, FailedStatusPhase, err.Error())
+		conditionReason := conditions.ReasonReconcileFailed
+		if inuse.IsInUse(err) {
+			conditionReason = conditions.ReasonInUse
+		}
+		upError := updateNFSStorageClassPhase(ctx, cl, recorder, nsc, FailedStatusPhase, err.Error(), conditionReason)
 		if upError != nil {
 			upError = fmt.Errorf("[reconcileStorageClassRecreateFunc] unable to update the NFSStorageClass %s: %w", nsc.Name, upError)
 			err = errors.Join(err, upError)
@@ -144,6 +151,7 @@ func reconcileStorageClassUpdateFunc(
 func reconcileStorageClassDeleteFunc(
 	ctx context.Context,
 	cl client.Client,
+	apiReader client.Reader,
 	recorder conditions.EventRecorder,
 	log logger.Logger,
 	oldSC *storagev1.StorageClass,
@@ -167,10 +175,14 @@ func reconcileStorageClassDeleteFunc(
 		return false, nil
 	}
 
-	err := deleteStorageClass(ctx, cl, oldSC)
+	err := deleteStorageClass(ctx, cl, apiReader, oldSC)
 	if err != nil {
 		err = fmt.Errorf("[reconcileStorageClassDeleteFunc] unable to delete a storage class %s: %w", oldSC.Name, err)
-		upErr := updateNFSStorageClassPhase(ctx, cl, recorder, nsc, FailedStatusPhase, fmt.Sprintf("Unable to delete a storage class, err: %s", err.Error()))
+		conditionReason := conditions.ReasonReconcileFailed
+		if inuse.IsInUse(err) {
+			conditionReason = conditions.ReasonInUse
+		}
+		upErr := updateNFSStorageClassPhase(ctx, cl, recorder, nsc, FailedStatusPhase, fmt.Sprintf("Unable to delete a storage class, err: %s", err.Error()), conditionReason)
 		if upErr != nil {
 			upErr = fmt.Errorf("[reconcileStorageClassDeleteFunc] unable to update the NFSStorageClass %s: %w", nsc.Name, upErr)
 			err = errors.Join(err, upErr)
@@ -254,7 +266,7 @@ func reconcileSecretUpdateFunc(ctx context.Context, cl client.Client, recorder c
 	return false, nil
 }
 
-func reconcileSecretDeleteFunc(ctx context.Context, cl client.Client, recorder conditions.EventRecorder, log logger.Logger, secretList *corev1.SecretList, nsc *v1alpha1.NFSStorageClass) (bool, error) {
+func reconcileSecretDeleteFunc(ctx context.Context, cl client.Client, apiReader client.Reader, recorder conditions.EventRecorder, log logger.Logger, secretList *corev1.SecretList, nsc *v1alpha1.NFSStorageClass) (bool, error) {
 	log = log.Named("reconcileSecretDeleteFunc")
 
 	log.Debug(fmt.Sprintf("tries to find a secret for the NFSStorageClass %q with name %q", nsc.Name, SecretForMountOptionsPrefix+nsc.Name))
@@ -271,6 +283,21 @@ func reconcileSecretDeleteFunc(ctx context.Context, cl client.Client, recorder c
 
 	if secret != nil {
 		log.Info(fmt.Sprintf("successfully found a secret for the NFSStorageClass %s", nsc.Name))
+
+		if err := checkSecretUsage(ctx, apiReader, secret.Namespace, secret.Name); err != nil {
+			err = fmt.Errorf("[reconcileSecretDeleteFunc] unable to delete a secret %s: %w", secret.Name, err)
+			conditionReason := conditions.ReasonReconcileFailed
+			if inuse.IsInUse(err) {
+				conditionReason = conditions.ReasonInUse
+			}
+			upErr := updateNFSStorageClassPhase(ctx, cl, recorder, nsc, FailedStatusPhase, fmt.Sprintf("Unable to delete a secret, err: %s", err.Error()), conditionReason)
+			if upErr != nil {
+				upErr = fmt.Errorf("[reconcileSecretDeleteFunc] unable to update the NFSStorageClass %s: %w", nsc.Name, upErr)
+				err = errors.Join(err, upErr)
+			}
+			return true, err
+		}
+
 		log.Debug(fmt.Sprintf("starts removing a finalizer %s from the Secret, name: %s", NFSStorageClassControllerFinalizerName, secret.Name))
 		_, err := removeFinalizerIfExists(ctx, cl, secret, NFSStorageClassControllerFinalizerName)
 		if err != nil {
@@ -639,28 +666,37 @@ func nfsStorageClassConditions(sc *v1alpha1.NFSStorageClass) []metav1.Condition 
 	return sc.Status.Conditions
 }
 
-func recreateStorageClass(ctx context.Context, cl client.Client, oldSC, newSC *storagev1.StorageClass) error {
+func recreateStorageClass(ctx context.Context, cl client.Client, apiReader client.Reader, oldSC, newSC *storagev1.StorageClass) error {
 	// It is necessary to pass the original StorageClass to the delete operation because
 	// the deletion will not succeed if the fields in the StorageClass provided to delete
 	// differ from those currently in the cluster.
-	err := deleteStorageClass(ctx, cl, oldSC)
+	err := deleteStorageClass(ctx, cl, apiReader, oldSC)
 	if err != nil {
-		err = fmt.Errorf("[recreateStorageClass] unable to delete a storage class %s: %s", oldSC.Name, err.Error())
+		err = fmt.Errorf("[recreateStorageClass] unable to delete a storage class %s: %w", oldSC.Name, err)
 		return err
 	}
 
 	err = cl.Create(ctx, newSC)
 	if err != nil {
-		err = fmt.Errorf("[recreateStorageClass] unable to create a storage class %s: %s", newSC.Name, err.Error())
+		err = fmt.Errorf("[recreateStorageClass] unable to create a storage class %s: %w", newSC.Name, err)
 		return err
 	}
 
 	return nil
 }
 
-func deleteStorageClass(ctx context.Context, cl client.Client, sc *storagev1.StorageClass) error {
+// deleteStorageClass removes sc only after an uncached, cluster-wide check
+// finds no PersistentVolume and no unbound PersistentVolumeClaim still using
+// it. An *inuse.Error leaves the StorageClass, including its finalizer,
+// untouched; the caller retries later rather than stranding live volumes
+// without the class that provisioned them.
+func deleteStorageClass(ctx context.Context, cl client.Client, apiReader client.Reader, sc *storagev1.StorageClass) error {
 	if !slices.Contains(allowedProvisioners, sc.Provisioner) {
 		return fmt.Errorf("a storage class %s with provisioner %s does not belong to allowed provisioners: %v", sc.Name, sc.Provisioner, allowedProvisioners)
+	}
+
+	if err := checkStorageClassUsage(ctx, apiReader, sc.Name); err != nil {
+		return err
 	}
 
 	_, err := removeFinalizerIfExists(ctx, cl, sc, NFSStorageClassControllerFinalizerName)
@@ -673,6 +709,39 @@ func deleteStorageClass(ctx context.Context, cl client.Client, sc *storagev1.Sto
 		return err
 	}
 
+	return nil
+}
+
+// checkStorageClassUsage fails closed: a reader error or a nil/misconfigured
+// apiReader blocks deletion the same way an *inuse.Error does, rather than
+// risking a check that silently found nothing because it could not look.
+func checkStorageClassUsage(ctx context.Context, apiReader client.Reader, name string) error {
+	usage, err := inuse.StorageClassUsage(ctx, apiReader, name)
+	if err != nil {
+		return fmt.Errorf("checking StorageClass %s for PersistentVolumes and PersistentVolumeClaims still using it: %w", name, err)
+	}
+	if usage.InUse() {
+		return &inuse.Error{Resource: "StorageClass " + name, Usage: usage}
+	}
+	return nil
+}
+
+// checkSecretUsage fails closed, like checkStorageClassUsage: a reader error
+// or a nil/misconfigured apiReader blocks deletion of the mount-options
+// Secret the same way an *inuse.Error does. The Secret is set as the
+// StorageClass's provisioner- and snapshotter-secret, so external-provisioner
+// and external-snapshotter copy its name and namespace onto the
+// PersistentVolumes and VolumeSnapshotContents they create; deleting it while
+// any of those still exist would leave a later DeleteVolume or
+// DeleteSnapshot call without the credentials it needs.
+func checkSecretUsage(ctx context.Context, apiReader client.Reader, namespace, name string) error {
+	usage, err := inuse.SecretUsage(ctx, apiReader, types.NamespacedName{Namespace: namespace, Name: name}, allowedProvisioners)
+	if err != nil {
+		return fmt.Errorf("checking Secret %s/%s for PersistentVolumes and VolumeSnapshotContents still using it: %w", namespace, name, err)
+	}
+	if usage.InUse() {
+		return &inuse.Error{Resource: "Secret " + namespace + "/" + name, Usage: usage}
+	}
 	return nil
 }
 
@@ -791,7 +860,7 @@ func shouldReconcileSecretByUpdateFunc(log logger.Logger, secretList *corev1.Sec
 	for _, oldSecret := range secretList.Items {
 		if oldSecret.Name == SecretForMountOptionsPrefix+nsc.Name {
 			newSecret := configureSecret(nsc, controllerNamespace)
-			if !reflect.DeepEqual(oldSecret.StringData, newSecret.StringData) {
+			if !secretDataMatches(oldSecret.Data, newSecret.StringData) {
 				log.Debug(fmt.Sprintf("a secret %s should be updated", oldSecret.Name))
 				if !labels.Set(oldSecret.Labels).AsSelector().Matches(secretSelector) {
 					err := fmt.Errorf("a secret %q does not have a label %s=%s", oldSecret.Name, NFSStorageClassManagedLabelKey, NFSStorageClassManagedLabelValue)
@@ -812,6 +881,24 @@ func shouldReconcileSecretByUpdateFunc(log logger.Logger, secretList *corev1.Sec
 	log.Debug(fmt.Sprintf("a secret %s not found. It should be created", SecretForMountOptionsPrefix+nsc.Name))
 	log.Trace(fmt.Sprintf("secret list: %+v", secretList))
 	return true, nil
+}
+
+// secretDataMatches reports whether a Secret's stored Data already holds what
+// stringData would write. The API server folds StringData into Data at write
+// time and never returns StringData on a read, so comparing a freshly read
+// Secret's StringData (always empty) against a newly built one's StringData
+// found a difference on every single pass and rewrote the Secret whether or
+// not its actual content had changed.
+func secretDataMatches(data map[string][]byte, stringData map[string]string) bool {
+	if len(data) != len(stringData) {
+		return false
+	}
+	for k, v := range stringData {
+		if !bytes.Equal(data[k], []byte(v)) {
+			return false
+		}
+	}
+	return true
 }
 
 func configureSecret(nsc *v1alpha1.NFSStorageClass, controllerNamespace string) *corev1.Secret {

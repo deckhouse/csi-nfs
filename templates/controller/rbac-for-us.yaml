@@ -17,6 +17,18 @@ release then fails to render.) */ -}}
   authorised with. Without it every scrape fails and the only symptom is up == 0
   and a permanent TargetDown.
 */ -}}
+{{- /*
+  persistentvolumes, volumeattachments and volumesnapshotcontents (list only,
+  cluster-wide): before it deletes or recreates a StorageClass, or deletes the
+  mount-options Secret alongside it, the controller checks for
+  PersistentVolumes, unbound PersistentVolumeClaims, VolumeAttachments and
+  Delete-policy VolumeSnapshotContents still using it through the manager's
+  uncached API reader, so that a class or Secret still used by a volume or
+  snapshot is never removed out from under it. PersistentVolumeClaims already
+  have get/list/watch below. persistentvolumes also needs get: before it
+  removes the node label, the controller follows each pod's PVC to its
+  PersistentVolume to see whether the NFS driver serves it.
+*/ -}}
 {{- $rbacConfig := dict
   "controllerMetricsProxyPort" (int .Values.csiNfs.internal.controllerMetricsProxyPort)
   "roleRules" (list
@@ -34,6 +46,9 @@ release then fails to render.) */ -}}
     (dict "apiGroups" (list "snapshot.storage.k8s.io") "resources" (list "volumesnapshots") "verbs" (list "get" "list" "watch"))
     (dict "apiGroups" (list "snapshot.storage.k8s.io") "resources" (list "volumesnapshotclasses") "verbs" (list "create" "delete" "list" "get" "watch" "update"))
     (dict "apiGroups" (list "") "resources" (list "persistentvolumeclaims" "pods" "namespaces") "verbs" (list "get" "list" "watch"))
+    (dict "apiGroups" (list "") "resources" (list "persistentvolumes") "verbs" (list "get" "list"))
+    (dict "apiGroups" (list "storage.k8s.io") "resources" (list "volumeattachments") "verbs" (list "list"))
+    (dict "apiGroups" (list "snapshot.storage.k8s.io") "resources" (list "volumesnapshotcontents") "verbs" (list "list"))
     (dict "apiGroups" (list "") "resources" (list "nodes") "verbs" (list "get" "list" "watch" "update"))
     (dict "apiGroups" (list "storage-foundation.deckhouse.io") "resources" (list "kerneltrustedcas") "verbs" (list "get" "list" "create" "update" "delete"))
   )

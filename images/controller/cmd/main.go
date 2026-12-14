@@ -77,6 +77,7 @@ func main() {
 		"logLevel", string(cfgParams.Loglevel),
 		"tlsEnabled", commonfeature.TLSEnabled(),
 		"requeueStorageClassInterval", cfgParams.RequeueStorageClassInterval.String(),
+		"requeueStorageClassInUseInterval", cfgParams.RequeueStorageClassInUseInterval.String(),
 		"healthProbeBindAddress", cfgParams.HealthProbeBindAddress,
 		"metricsBindAddress", cfgParams.MetricsBindAddress)
 

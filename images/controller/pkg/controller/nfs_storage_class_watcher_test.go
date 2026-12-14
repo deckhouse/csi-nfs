@@ -164,7 +164,7 @@ var _ = Describe(controller.NFSStorageClassCtrlName, func() {
 		err = cl.List(ctx, scList)
 		Expect(err).NotTo(HaveOccurred())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, nil, log, scList, nsc, controllerNamespace, nil)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, nil, log, scList, nsc, controllerNamespace, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -213,7 +213,7 @@ var _ = Describe(controller.NFSStorageClassCtrlName, func() {
 		err = cl.List(ctx, scList)
 		Expect(err).NotTo(HaveOccurred())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, nil, log, scList, nsc, controllerNamespace, nil)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, nil, log, scList, nsc, controllerNamespace, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -270,7 +270,7 @@ var _ = Describe(controller.NFSStorageClassCtrlName, func() {
 		err = cl.List(ctx, scList)
 		Expect(err).NotTo(HaveOccurred())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, nil, log, scList, nsc, controllerNamespace, nil)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, nil, log, scList, nsc, controllerNamespace, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -321,7 +321,7 @@ var _ = Describe(controller.NFSStorageClassCtrlName, func() {
 		err = cl.List(ctx, scList)
 		Expect(err).NotTo(HaveOccurred())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, nil, log, scList, nsc, controllerNamespace, nil)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, nil, log, scList, nsc, controllerNamespace, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -364,7 +364,7 @@ var _ = Describe(controller.NFSStorageClassCtrlName, func() {
 		err = cl.List(ctx, scList)
 		Expect(err).NotTo(HaveOccurred())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, nil, log, scList, nsc, controllerNamespace, nil)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, nil, log, scList, nsc, controllerNamespace, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -414,7 +414,7 @@ var _ = Describe(controller.NFSStorageClassCtrlName, func() {
 		err = cl.List(ctx, scList)
 		Expect(err).NotTo(HaveOccurred())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, nil, log, scList, nsc, controllerNamespace, nil)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, nil, log, scList, nsc, controllerNamespace, nil)
 		Expect(err).To(HaveOccurred())
 		Expect(shouldRequeue).To(BeTrue())
 
@@ -444,7 +444,7 @@ var _ = Describe(controller.NFSStorageClassCtrlName, func() {
 		err = cl.List(ctx, scList)
 		Expect(err).NotTo(HaveOccurred())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, nil, log, scList, nsc, controllerNamespace, nil)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, nil, log, scList, nsc, controllerNamespace, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 

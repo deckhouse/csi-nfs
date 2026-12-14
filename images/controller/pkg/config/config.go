@@ -35,10 +35,17 @@ const (
 	// Loopback, not ":4223": a wildcard bind would answer unauthenticated on the pod IP.
 	DefaultMetricsBindAddress          = "127.0.0.1:4223"
 	DefaultRequeueStorageClassInterval = 10
-	DefaultRequeueModuleConfigInterval = 10
-	CsiNfsModuleName                   = "csi-nfs"
-	DefaultRequeueNodeSelectorInterval = 10
-	ConfigSecretName                   = "d8-csi-nfs-controller-config"
+	// DefaultRequeueStorageClassInUseInterval is the requeue interval while a
+	// StorageClass delete or recreate is held back by a PersistentVolume or an
+	// unbound PersistentVolumeClaim still using it. Nothing but this timer
+	// notices that dependent going away, and RequeueStorageClassInterval would
+	// otherwise re-list PVs and PVCs cluster-wide every few seconds for as long
+	// as the volume stays in use.
+	DefaultRequeueStorageClassInUseInterval = 60
+	DefaultRequeueModuleConfigInterval      = 10
+	CsiNfsModuleName                        = "csi-nfs"
+	DefaultRequeueNodeSelectorInterval      = 10
+	ConfigSecretName                        = "d8-csi-nfs-controller-config"
 	// StorageClassLabelIgnoredPrefixesEnvName carries a comma-separated list of label-key
 	// prefixes whose matching labels MUST NOT be propagated from an NFSStorageClass to
 	// the managed Kubernetes StorageClass.
@@ -48,10 +55,14 @@ const (
 type Options struct {
 	Loglevel                    logger.Verbosity
 	RequeueStorageClassInterval time.Duration
-	RequeueModuleConfigInterval time.Duration
-	RequeueNodeSelectorInterval time.Duration
-	ConfigSecretName            string
-	HealthProbeBindAddress      string
+	// RequeueStorageClassInUseInterval is used instead of RequeueStorageClassInterval
+	// when a StorageClass delete or recreate is held back by a PersistentVolume or an
+	// unbound PersistentVolumeClaim still using it.
+	RequeueStorageClassInUseInterval time.Duration
+	RequeueModuleConfigInterval      time.Duration
+	RequeueNodeSelectorInterval      time.Duration
+	ConfigSecretName                 string
+	HealthProbeBindAddress           string
 	// MetricsBindAddress is where the controller serves /metrics. Empty disables
 	// serving them altogether, which is a legitimate configuration rather than a
 	// misconfiguration: a port nobody scrapes is a port nobody has to reason about.
@@ -94,6 +105,7 @@ func NewConfig() *Options {
 	}
 
 	opts.RequeueStorageClassInterval = DefaultRequeueStorageClassInterval
+	opts.RequeueStorageClassInUseInterval = DefaultRequeueStorageClassInUseInterval
 	opts.RequeueModuleConfigInterval = DefaultRequeueModuleConfigInterval
 
 	opts.CsiNfsModuleName = CsiNfsModuleName
