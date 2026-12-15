@@ -16,20 +16,29 @@ limitations under the License.
 
 package controller
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
-// external-snapshotter names its leader-election Lease
-// "external-snapshotter-leader-" followed by the driver name with only "/"
-// replaced by "-"; every other character, including the dots in
-// "nfs.csi.k8s.io", is kept. csiNFSExternalSnapshotterLeaseName must follow
-// the same rule, or GetCCSIControllerNodeName never finds the real lease and
-// ReconcileNodeSelector errors out before it removes a label from any node.
-func TestExternalSnapshotterLeaseNameMatchesTheSidecarConvention(t *testing.T) {
-	want := "external-snapshotter-leader-" + strings.ReplaceAll(NFSStorageClassProvisioner, "/", "-")
+// external-snapshotter passes "external-snapshotter-leader-" + driver name to
+// csi-lib-utils leaderelection, which sanitizes it before creating the Lease.
+// The real Lease for nfs.csi.k8s.io is therefore named with dashes only.
+func TestExternalSnapshotterLeaseNameMatchesTheRealLease(t *testing.T) {
+	const want = "external-snapshotter-leader-nfs-csi-k8s-io"
 	if csiNFSExternalSnapshotterLeaseName != want {
 		t.Fatalf("csiNFSExternalSnapshotterLeaseName = %q, want %q", csiNFSExternalSnapshotterLeaseName, want)
+	}
+}
+
+func TestSanitizeLeaseName(t *testing.T) {
+	for in, want := range map[string]string{
+		"a-b":            "a-b",
+		"nfs.csi.k8s.io": "nfs-csi-k8s-io",
+		"x/y":            "x-y",
+		"name.":          "name-X",
+		"name-":          "name-X",
+		"A_b c0":         "A-b-c0",
+	} {
+		if got := sanitizeLeaseName(in); got != want {
+			t.Errorf("sanitizeLeaseName(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

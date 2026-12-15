@@ -19,6 +19,8 @@ package controller
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
@@ -47,14 +49,14 @@ var (
 	NFSNodeSelector    = map[string]string{NFSNodeLabelKey: ""}
 	CSIControllerLabel = map[string]string{"app": "csi-controller"}
 	CSINodeLabel       = map[string]string{"app": "csi-nfs"}
-	// csiNFSExternalSnapshotterLeaseName must match the lease external-snapshotter
-	// actually creates: "external-snapshotter-leader-" followed by the driver name
-	// with only "/" replaced by "-" (external-snapshotter does not touch any other
-	// character). Replacing the dots too, as an earlier value of this constant did,
-	// means the lease is never found: GetCCSIControllerNodeName then errors on every
-	// pass that has at least one csi-controller Pod, and ReconcileNodeSelector aborts
-	// before it removes a label from any node, not only from the controller's own.
-	csiNFSExternalSnapshotterLeaseName = "external-snapshotter-leader-nfs.csi.k8s.io"
+	// csiNFSExternalSnapshotterLeaseName must match the Lease external-snapshotter
+	// actually creates. The sidecar passes "external-snapshotter-leader-" followed
+	// by the driver name (with "/" replaced by "-") to csi-lib-utils leaderelection,
+	// which sanitizes it further (see sanitizeLeaseName), so the dots of
+	// "nfs.csi.k8s.io" become dashes. If the name is wrong, GetCCSIControllerNodeName
+	// fails on every pass that has a csi-controller Pod and ReconcileNodeSelector
+	// aborts before it removes a label from any node.
+	csiNFSExternalSnapshotterLeaseName = sanitizeLeaseName("external-snapshotter-leader-" + strings.ReplaceAll(NFSStorageClassProvisioner, "/", "-"))
 	ModulePodSelectorList              = []map[string]string{
 		CSIControllerLabel,
 		CSINodeLabel,
@@ -65,6 +67,19 @@ var (
 		},
 	}
 )
+
+var leaseNameInvalidChars = regexp.MustCompile(`[^a-zA-Z0-9-]`)
+
+// sanitizeLeaseName mirrors sanitizeName from kubernetes-csi/csi-lib-utils
+// leaderelection (leader_election.go): every character outside [a-zA-Z0-9-]
+// becomes "-", and "X" is appended if the result ends with "-".
+func sanitizeLeaseName(name string) string {
+	name = leaseNameInvalidChars.ReplaceAllString(name, "-")
+	if strings.HasSuffix(name, "-") {
+		name += "X"
+	}
+	return name
+}
 
 func RunNodeSelectorReconciler(mgr manager.Manager, cfg config.Options, log logger.Logger) error {
 	return mgr.Add(&nodeSelectorReconciler{

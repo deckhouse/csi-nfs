@@ -660,7 +660,7 @@ func generatePVC(namespace, name, provisioner string, phase corev1.PersistentVol
 
 func makeNodeAsController(ctx context.Context, cl client.Client, nodeName, controllerNamespace string) {
 	lease := &coordinationv1.Lease{
-		ObjectMeta: metav1.ObjectMeta{Name: "external-snapshotter-leader-nfs.csi.k8s.io", Namespace: controllerNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: "external-snapshotter-leader-nfs-csi-k8s-io", Namespace: controllerNamespace},
 		Spec: coordinationv1.LeaseSpec{
 			HolderIdentity: ptr.To(nodeName),
 		},
