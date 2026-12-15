@@ -18,7 +18,6 @@
   "provisioners" (list "nfs.csi.k8s.io")
   "classKind" "NFSStorageClass"
   "message" "Direct modifications to the StorageClass (other than annotations) with the provisioner {provisioner} are not allowed. Please use NFSStorageClass for such operations."
-  "additionalUsernames" (list "dhctl")
 }}
 {{ include "helm_lib_storage_class_guard_policy" (list . $guard) }}
 
