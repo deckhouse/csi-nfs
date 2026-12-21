@@ -69,7 +69,7 @@ func TestTrustedCAPublisherCreatesSources(t *testing.T) {
 	}
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(handover, moduleConfig, class).Build()
 	dyn := publisherDynamicClient()
-	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", logger.NewNop())
+	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", false, logger.NewNop())
 	publisher.interval = time.Hour
 
 	if err := publisher.reconcile(context.Background()); err != nil {
@@ -80,13 +80,132 @@ func TestTrustedCAPublisherCreatesSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get module KernelTrustedCA: %v", err)
 	}
-	assertTrustedCA(t, module, moduleCAPEM, "ModuleConfig", "csi-nfs", "module-1", "handover-1")
+	assertTrustedCA(t, module, moduleCAPEM, "ModuleConfig", "csi-nfs", "module-1")
 
 	classTCA, err := dyn.Resource(trustedCAGVR).Get(context.Background(), nscTrustedCAName("class-a"), metav1.GetOptions{})
 	if err != nil {
 		t.Fatalf("get class KernelTrustedCA: %v", err)
 	}
-	assertTrustedCA(t, classTCA, classCAPEM, "NFSStorageClass", "class-a", "class-1", "handover-1")
+	assertTrustedCA(t, classTCA, classCAPEM, "NFSStorageClass", "class-a", "class-1")
+}
+
+func TestTrustedCAPublisherUsesModuleAsRuntimeSettingsOwner(t *testing.T) {
+	scheme := publisherScheme(t)
+	moduleCAPEM, _ := publisherTestCertificate(t, "module-v2-ca")
+	handover := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: tlsHandoverConfigMapName, Namespace: "d8-csi-nfs", UID: "handover-1"},
+		Data:       map[string]string{tlsHandoverProtocolKey: tlsHandoverProtocolV1},
+	}
+	module := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "deckhouse.io/v1beta1",
+		"kind":       "Module",
+		"metadata": map[string]interface{}{
+			"name": "csi-nfs", "uid": "module-v2", "generation": int64(4),
+		},
+		"spec": map[string]interface{}{
+			"settings": map[string]interface{}{
+				"tlsParameters": map[string]interface{}{
+					"ca": base64.StdEncoding.EncodeToString([]byte(moduleCAPEM)),
+				},
+			},
+		},
+	}}
+	module.SetGroupVersionKind(schema.GroupVersionKind{Group: "deckhouse.io", Version: "v1beta1", Kind: "Module"})
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(handover, module).Build()
+	dyn := publisherDynamicClient()
+	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", true, logger.NewNop())
+
+	if err := publisher.reconcile(context.Background()); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	got, err := dyn.Resource(trustedCAGVR).Get(context.Background(), trustedCAModuleName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get module KernelTrustedCA: %v", err)
+	}
+	assertTrustedCA(t, got, moduleCAPEM, "Module", "csi-nfs", "module-v2")
+	owners := got.GetOwnerReferences()
+	if len(owners) != 1 || owners[0].APIVersion != "deckhouse.io/v1beta1" || owners[0].Kind != "Module" {
+		t.Fatalf("unexpected owner reference: %#v", owners)
+	}
+}
+
+func TestTrustedCAPublisherTransitionsModuleOwnerInPlace(t *testing.T) {
+	scheme := publisherScheme(t)
+	moduleCAPEM, _ := publisherTestCertificate(t, "module-v2-transition")
+	handover := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: tlsHandoverConfigMapName, Namespace: "d8-csi-nfs", UID: "handover-1"},
+		Data:       map[string]string{tlsHandoverProtocolKey: tlsHandoverProtocolV1},
+	}
+	module := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "deckhouse.io/v1beta1",
+		"kind":       "Module",
+		"metadata":   map[string]interface{}{"name": moduleName, "uid": "module-v2", "generation": int64(4)},
+		"spec": map[string]interface{}{"settings": map[string]interface{}{
+			"tlsParameters": map[string]interface{}{"ca": base64.StdEncoding.EncodeToString([]byte(moduleCAPEM))},
+		}},
+	}}
+	module.SetGroupVersionKind(schema.GroupVersionKind{Group: "deckhouse.io", Version: "v1beta1", Kind: "Module"})
+	legacy := trustedCAObject(trustedCASource{
+		name: trustedCAModuleName, ca: "legacy-ca", kind: "ModuleConfig",
+		apiVersion: "deckhouse.io/v1alpha1", sourceName: moduleName, uid: "module-config",
+		generation: 7,
+	}, "handover-1")
+	legacy.SetUID("kerneltrustedca-uid")
+	legacyOwner := legacy.GetOwnerReferences()
+	blockOwnerDeletion := true
+	legacyOwner[0].BlockOwnerDeletion = &blockOwnerDeletion
+	legacy.SetOwnerReferences(legacyOwner)
+	moduleConfig := &d8commonapi.ModuleConfig{
+		ObjectMeta: metav1.ObjectMeta{Name: moduleName, UID: "module-config", Generation: 7},
+		Spec: d8commonapi.ModuleConfigSpec{Settings: d8commonapi.SettingsValues{
+			"tlsParameters": map[string]interface{}{"ca": base64.StdEncoding.EncodeToString([]byte(moduleCAPEM))},
+		}},
+	}
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(handover, module, moduleConfig).Build()
+	dyn := publisherDynamicClient(legacy)
+	var deletes, creates int
+	dyn.PrependReactor("delete", "kerneltrustedcas", func(clientgotesting.Action) (bool, runtime.Object, error) {
+		deletes++
+		return false, nil, nil
+	})
+	dyn.PrependReactor("create", "kerneltrustedcas", func(clientgotesting.Action) (bool, runtime.Object, error) {
+		creates++
+		return false, nil, nil
+	})
+	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", true, logger.NewNop())
+
+	if err := publisher.reconcile(context.Background()); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	got, err := dyn.Resource(trustedCAGVR).Get(context.Background(), trustedCAModuleName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get transitioned KernelTrustedCA: %v", err)
+	}
+	assertTrustedCA(t, got, moduleCAPEM, "Module", moduleName, "module-v2")
+	if got.GetUID() != "kerneltrustedca-uid" {
+		t.Fatalf("KernelTrustedCA UID changed: got %q", got.GetUID())
+	}
+	owners := got.GetOwnerReferences()
+	if len(owners) != 1 || owners[0].APIVersion != "deckhouse.io/v1beta1" ||
+		owners[0].Kind != "Module" || owners[0].Name != moduleName || owners[0].UID != "module-v2" ||
+		(owners[0].BlockOwnerDeletion != nil && *owners[0].BlockOwnerDeletion) {
+		t.Fatalf("unexpected transitioned owner reference: %#v", owners)
+	}
+	publisher = RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", false, logger.NewNop())
+	if err := publisher.reconcile(context.Background()); err != nil {
+		t.Fatalf("reconcile after rollback: %v", err)
+	}
+	got, err = dyn.Resource(trustedCAGVR).Get(context.Background(), trustedCAModuleName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get KernelTrustedCA after rollback: %v", err)
+	}
+	assertTrustedCA(t, got, moduleCAPEM, "ModuleConfig", moduleName, "module-config")
+	if got.GetUID() != "kerneltrustedca-uid" {
+		t.Fatalf("rollback changed the KernelTrustedCA UID: %q", got.GetUID())
+	}
+	if deletes != 0 || creates != 0 {
+		t.Fatalf("ownership transition deleted/created KernelTrustedCA: deletes=%d creates=%d", deletes, creates)
+	}
 }
 
 func TestTrustedCAPublisherPrunesSourcesWithoutHandover(t *testing.T) {
@@ -97,7 +216,7 @@ func TestTrustedCAPublisherPrunesSourcesWithoutHandover(t *testing.T) {
 		sourceName: "csi-nfs", uid: "old-module", generation: 1,
 	}, "old-handover")
 	dyn := publisherDynamicClient(stale)
-	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", logger.NewNop())
+	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", false, logger.NewNop())
 
 	if err := publisher.reconcile(context.Background()); err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -130,7 +249,7 @@ func TestTrustedCAPublisherDoesNotAdoptConflictingObject(t *testing.T) {
 		"spec": map[string]interface{}{"ca": "somebody-else"},
 	}}
 	dyn := publisherDynamicClient(conflict)
-	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", logger.NewNop())
+	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", false, logger.NewNop())
 
 	if err := publisher.reconcile(context.Background()); err == nil {
 		t.Fatal("expected ownership conflict")
@@ -154,7 +273,7 @@ func TestTrustedCAPublisherAllowsMissingCRD(t *testing.T) {
 			schema.GroupResource{Group: trustedCAGVR.Group, Resource: trustedCAGVR.Resource}, "",
 		)
 	})
-	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", logger.NewNop())
+	publisher := RunTrustedCAPublisher(reader, dyn, "d8-csi-nfs", false, logger.NewNop())
 
 	if err := publisher.reconcile(context.Background()); err != nil {
 		t.Fatalf("F0 without the KernelTrustedCA CRD must be accepted: %v", err)
@@ -233,7 +352,6 @@ func assertTrustedCA(
 	object *unstructured.Unstructured,
 	ca, kind, name string,
 	uid types.UID,
-	handoverUID types.UID,
 ) {
 	t.Helper()
 	gotCA, found, err := unstructured.NestedString(object.Object, "spec", "ca")
@@ -242,7 +360,7 @@ func assertTrustedCA(
 	}
 	annotations := object.GetAnnotations()
 	if annotations[sourceKindAnnotation] != kind || annotations[sourceNameAnnotation] != name ||
-		annotations[sourceUIDAnnotation] != string(uid) || annotations[handoverUIDAnnotation] != string(handoverUID) {
+		annotations[sourceUIDAnnotation] != string(uid) || annotations[handoverUIDAnnotation] != "handover-1" {
 		t.Fatalf("unexpected source annotations: %#v", annotations)
 	}
 }

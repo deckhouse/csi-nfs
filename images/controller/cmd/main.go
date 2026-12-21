@@ -26,8 +26,10 @@ import (
 	v1 "k8s.io/api/core/v1"
 	sv1 "k8s.io/api/storage/v1"
 	extv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
 	apiruntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -104,12 +106,18 @@ func main() {
 		DefaultNamespaces: map[string]cache.Config{
 			cfgParams.ControllerNamespace: {},
 		},
-		ByObject: map[client.Object]cache.ByObject{
-			&d8commonapi.ModuleConfig{}: {
-				Field: fields.OneTermEqualSelector("metadata.name", cfgParams.CsiNfsModuleName),
-			},
-		},
 		DefaultTransform: cache.TransformStripManagedFields(),
+	}
+	if cfgParams.ModuleV2Enabled {
+		module := &unstructured.Unstructured{}
+		module.SetGroupVersionKind(schema.GroupVersionKind{Group: "deckhouse.io", Version: "v1beta1", Kind: "Module"})
+		cacheOpt.ByObject = map[client.Object]cache.ByObject{
+			module: {Field: fields.OneTermEqualSelector("metadata.name", cfgParams.CsiNfsModuleName)},
+		}
+	} else {
+		cacheOpt.ByObject = map[client.Object]cache.ByObject{
+			&d8commonapi.ModuleConfig{}: {Field: fields.OneTermEqualSelector("metadata.name", cfgParams.CsiNfsModuleName)},
+		}
 	}
 
 	managerOpts := manager.Options{
@@ -123,6 +131,9 @@ func main() {
 		LeaderElectionNamespace: cfgParams.ControllerNamespace,
 		LeaderElectionID:        config.ControllerName,
 		Logger:                  log.GetLogger(),
+	}
+	if cfgParams.ModuleV2Enabled {
+		managerOpts.Client.Cache = &client.CacheOptions{Unstructured: true}
 	}
 
 	mgr, err := manager.New(kConfig, managerOpts)
@@ -138,7 +149,7 @@ func main() {
 		os.Exit(1)
 	}
 	if err = mgr.Add(controller.RunTrustedCAPublisher(
-		mgr.GetAPIReader(), dynamicClient, cfgParams.ControllerNamespace, baseLog,
+		mgr.GetAPIReader(), dynamicClient, cfgParams.ControllerNamespace, cfgParams.ModuleV2Enabled, baseLog,
 	)); err != nil {
 		log.Error(fmt.Sprintf("unable to add %s", controller.TrustedCAPublisherName), logger.Err(err))
 		os.Exit(1)

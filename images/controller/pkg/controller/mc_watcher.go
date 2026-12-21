@@ -24,6 +24,9 @@ import (
 
 	storagev1 "k8s.io/api/storage/v1"
 	k8serr "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -51,6 +54,10 @@ func RunModuleConfigWatcherController(
 	cfg config.Options,
 	log logger.Logger,
 ) (controller.Controller, error) {
+	if cfg.ModuleV2Enabled {
+		return runModuleRuntimeSettingsWatcherController(mgr, cfg, log)
+	}
+
 	cl := mgr.GetClient()
 	err := d8commonapi.AddToScheme(mgr.GetScheme())
 	if err != nil {
@@ -170,6 +177,116 @@ func RunModuleConfigWatcherController(
 	}
 
 	return c, nil
+}
+
+func runModuleRuntimeSettingsWatcherController(
+	mgr manager.Manager,
+	cfg config.Options,
+	log logger.Logger,
+) (controller.Controller, error) {
+	cl := mgr.GetClient()
+	module := &unstructured.Unstructured{}
+	module.SetGroupVersionKind(schema.GroupVersionKind{Group: "deckhouse.io", Version: "v1beta1", Kind: "Module"})
+
+	c, err := controller.New(ModuleConfigCtrlName, mgr, controller.Options{
+		Reconciler: reconcile.Func(func(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
+			mc, err := runtimeSettings(ctx, cl, cfg)
+			if err != nil {
+				if k8serr.IsNotFound(err) {
+					return reconcile.Result{}, nil
+				}
+				return reconcile.Result{}, err
+			}
+			return reconcileModuleConfig(ctx, cl, cfg, log, mc)
+		}),
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = c.Watch(
+		source.Kind(
+			mgr.GetCache(),
+			module,
+			handler.TypedFuncs[*unstructured.Unstructured, reconcile.Request]{
+				CreateFunc: func(_ context.Context, e event.TypedCreateEvent[*unstructured.Unstructured], q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+					if e.Object.GetName() == cfg.CsiNfsModuleName {
+						q.Add(reconcile.Request{NamespacedName: types.NamespacedName{Name: e.Object.GetName()}})
+					}
+				},
+				UpdateFunc: func(_ context.Context, e event.TypedUpdateEvent[*unstructured.Unstructured], q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+					if e.ObjectNew.GetName() != cfg.CsiNfsModuleName || reflect.DeepEqual(e.ObjectOld.Object["spec"], e.ObjectNew.Object["spec"]) {
+						return
+					}
+					q.Add(reconcile.Request{NamespacedName: types.NamespacedName{Name: e.ObjectNew.GetName()}})
+				},
+			},
+		),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func moduleAsModuleConfig(module *unstructured.Unstructured) (*d8commonapi.ModuleConfig, error) {
+	settings, found, err := unstructured.NestedMap(module.Object, "spec", "settings")
+	if err != nil {
+		return nil, fmt.Errorf("reading Module/%s settings: %w", module.GetName(), err)
+	}
+	mc := &d8commonapi.ModuleConfig{ObjectMeta: metav1.ObjectMeta{
+		Name: module.GetName(), Namespace: module.GetNamespace(), UID: module.GetUID(), Generation: module.GetGeneration(),
+		DeletionTimestamp: module.GetDeletionTimestamp(),
+	}}
+	if found {
+		mc.Spec.Settings = d8commonapi.SettingsValues(settings)
+	}
+	return mc, nil
+}
+
+func runtimeSettings(ctx context.Context, reader client.Reader, cfg config.Options) (*d8commonapi.ModuleConfig, error) {
+	if cfg.ModuleV2Enabled {
+		module := &unstructured.Unstructured{}
+		module.SetGroupVersionKind(schema.GroupVersionKind{Group: "deckhouse.io", Version: "v1beta1", Kind: "Module"})
+		if err := reader.Get(ctx, client.ObjectKey{Name: cfg.CsiNfsModuleName}, module); err != nil {
+			return nil, fmt.Errorf("getting Module/%s: %w", cfg.CsiNfsModuleName, err)
+		}
+		return moduleAsModuleConfig(module)
+	}
+
+	moduleConfig := &d8commonapi.ModuleConfig{}
+	if err := reader.Get(ctx, client.ObjectKey{Name: cfg.CsiNfsModuleName}, moduleConfig); err != nil {
+		return nil, fmt.Errorf("getting ModuleConfig/%s: %w", cfg.CsiNfsModuleName, err)
+	}
+	return moduleConfig, nil
+}
+
+func reconcileModuleConfig(
+	ctx context.Context,
+	cl client.Client,
+	cfg config.Options,
+	log logger.Logger,
+	mc *d8commonapi.ModuleConfig,
+) (reconcile.Result, error) {
+	if mc.Name == "" || mc.DeletionTimestamp != nil {
+		return reconcile.Result{}, nil
+	}
+	nscList := &v1alpha1.NFSStorageClassList{}
+	if err := cl.List(ctx, nscList); err != nil {
+		return reconcile.Result{}, err
+	}
+	alertMap := validateModuleConfig(log, mc, nscList)
+	scList := &storagev1.StorageClassList{}
+	if err := cl.List(ctx, scList); err != nil {
+		return reconcile.Result{}, err
+	}
+	shouldRequeue, err := RunModuleConfigEventReconcile(ctx, cl, log, nscList, alertMap, scList)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if shouldRequeue {
+		return reconcile.Result{RequeueAfter: cfg.RequeueModuleConfigInterval * time.Second}, nil
+	}
+	return reconcile.Result{}, nil
 }
 
 func RunModuleConfigEventReconcile(

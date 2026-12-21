@@ -53,6 +53,10 @@ release then fails to render.) */ -}}
     (dict "apiGroups" (list "storage-foundation.deckhouse.io") "resources" (list "kerneltrustedcas") "verbs" (list "get" "list" "create" "update" "delete"))
   )
 }}
+{{- if .Values.global.moduleV2Enabled }}
+  {{- $moduleRule := dict "apiGroups" (list "deckhouse.io") "resources" (list "modules") "resourceNames" (list .Chart.Name) "verbs" (list "get" "watch" "list") }}
+  {{- $_ := set $rbacConfig "clusterRoleRules" (append $rbacConfig.clusterRoleRules $moduleRule) }}
+{{- end }}
 {{ include "helm_lib_module_controller_rbac" (list . $rbacConfig) }}
 {{- /*
   The controller records Events on NFSStorageClass through events.k8s.io/v1.

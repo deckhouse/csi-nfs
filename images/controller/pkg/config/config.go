@@ -27,6 +27,7 @@ import (
 
 const (
 	ControllerNamespaceEnv               = "CONTROLLER_NAMESPACE"
+	ModuleV2EnabledEnv                   = "MODULE_V2_ENABLED"
 	HardcodedControllerNS                = "d8-csi-nfs"
 	ControllerName                       = "d8-controller"
 	DefaultHealthProbeBindAddressEnvName = "HEALTH_PROBE_BIND_ADDRESS"
@@ -69,6 +70,7 @@ type Options struct {
 	MetricsBindAddress  string
 	ControllerNamespace string
 	CsiNfsModuleName    string
+	ModuleV2Enabled     bool
 	// StorageClassLabelIgnoredPrefixes is the union of a system (hardcoded in Helm
 	// internal values) and a user-configured (ModuleConfig) list of label-key prefixes.
 	// Labels on an NFSStorageClass whose keys start with any of these prefixes are
@@ -109,6 +111,7 @@ func NewConfig() *Options {
 	opts.RequeueModuleConfigInterval = DefaultRequeueModuleConfigInterval
 
 	opts.CsiNfsModuleName = CsiNfsModuleName
+	opts.ModuleV2Enabled = os.Getenv(ModuleV2EnabledEnv) == "true"
 	opts.RequeueNodeSelectorInterval = DefaultRequeueNodeSelectorInterval
 	opts.ConfigSecretName = ConfigSecretName
 

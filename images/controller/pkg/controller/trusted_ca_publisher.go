@@ -50,6 +50,7 @@ const (
 
 	trustedCAModuleName = "csi-nfs-module"
 	trustedCANSCName    = "csi-nfs-nsc-"
+	moduleName          = "csi-nfs"
 
 	managedByLabel        = "storage.deckhouse.io/managed-by"
 	managedByCSINFS       = "csi-nfs"
@@ -69,6 +70,7 @@ type TrustedCAPublisher struct {
 	reader    client.Reader
 	resources dynamic.ResourceInterface
 	namespace string
+	moduleV2  bool
 	interval  time.Duration
 	log       logger.Logger
 }
@@ -87,10 +89,11 @@ func RunTrustedCAPublisher(
 	reader client.Reader,
 	dynamicClient dynamic.Interface,
 	namespace string,
+	moduleV2 bool,
 	log logger.Logger,
 ) *TrustedCAPublisher {
 	return &TrustedCAPublisher{
-		reader: reader, resources: dynamicClient.Resource(trustedCAGVR), namespace: namespace,
+		reader: reader, resources: dynamicClient.Resource(trustedCAGVR), namespace: namespace, moduleV2: moduleV2,
 		interval: trustedCAPublisherInterval, log: log.Named(TrustedCAPublisherName),
 	}
 }
@@ -164,16 +167,33 @@ func (p *TrustedCAPublisher) sources(ctx context.Context) ([]trustedCASource, ty
 	}
 
 	var sources []trustedCASource
-	moduleConfig := &d8commonapi.ModuleConfig{}
-	if err := p.reader.Get(ctx, client.ObjectKey{Name: "csi-nfs"}, moduleConfig); err != nil && !apierrors.IsNotFound(err) {
-		return nil, "", fmt.Errorf("getting ModuleConfig/csi-nfs: %w", err)
-	}
-	if moduleConfig.Name != "" {
-		if encoded := moduleCA(moduleConfig); encoded != "" {
+	if !p.moduleV2 {
+		moduleConfig := &d8commonapi.ModuleConfig{}
+		if err := p.reader.Get(ctx, client.ObjectKey{Name: moduleName}, moduleConfig); err != nil && !apierrors.IsNotFound(err) {
+			return nil, "", fmt.Errorf("getting ModuleConfig/%s: %w", moduleName, err)
+		}
+		if moduleConfig.Name != "" {
+			if encoded := moduleCA(moduleConfig); encoded != "" {
+				sources = append(sources, trustedCASource{
+					name: trustedCAModuleName, ca: decodeCA(encoded), kind: "ModuleConfig",
+					apiVersion: d8commonapi.SchemeGroupVersion.String(), sourceName: moduleConfig.Name,
+					uid: moduleConfig.UID, generation: moduleConfig.Generation,
+				})
+			}
+		}
+	} else {
+		module := &unstructured.Unstructured{}
+		module.SetGroupVersionKind(schema.GroupVersionKind{Group: "deckhouse.io", Version: "v1beta1", Kind: "Module"})
+		if err := p.reader.Get(ctx, client.ObjectKey{Name: moduleName}, module); err != nil {
+			return nil, "", fmt.Errorf("getting Module/%s: %w", moduleName, err)
+		}
+		if encoded, found, err := unstructured.NestedString(module.Object, "spec", "settings", "tlsParameters", "ca"); err != nil {
+			return nil, "", fmt.Errorf("getting Module/%s settings: %w", moduleName, err)
+		} else if found && encoded != "" {
 			sources = append(sources, trustedCASource{
-				name: trustedCAModuleName, ca: decodeCA(encoded), kind: "ModuleConfig",
-				apiVersion: d8commonapi.SchemeGroupVersion.String(), sourceName: moduleConfig.Name,
-				uid: moduleConfig.UID, generation: moduleConfig.Generation,
+				name: trustedCAModuleName, ca: decodeCA(encoded), kind: "Module",
+				apiVersion: "deckhouse.io/v1beta1", sourceName: module.GetName(),
+				uid: module.GetUID(), generation: module.GetGeneration(),
 			})
 		}
 	}
@@ -212,11 +232,16 @@ func (p *TrustedCAPublisher) apply(ctx context.Context, source trustedCASource, 
 	}
 
 	annotations := current.GetAnnotations()
+	oldKind := annotations[sourceKindAnnotation]
+	ownershipTransition := source.name == trustedCAModuleName && source.sourceName == moduleName &&
+		((oldKind == "ModuleConfig" && source.kind == "Module") ||
+			(oldKind == "Module" && source.kind == "ModuleConfig"))
 	if current.GetLabels()[managedByLabel] != managedByCSINFS ||
-		annotations[sourceKindAnnotation] != source.kind || annotations[sourceNameAnnotation] != source.sourceName {
+		annotations[sourceNameAnnotation] != source.sourceName ||
+		(oldKind != source.kind && !ownershipTransition) {
 		return fmt.Errorf("KernelTrustedCA %s exists and is not owned by source %s/%s", source.name, source.kind, source.sourceName)
 	}
-	if annotations[sourceUIDAnnotation] != string(source.uid) {
+	if annotations[sourceUIDAnnotation] != string(source.uid) && !ownershipTransition {
 		if err := p.resources.Delete(ctx, source.name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("deleting KernelTrustedCA %s of the previous source UID: %w", source.name, err)
 		}
@@ -230,6 +255,7 @@ func (p *TrustedCAPublisher) apply(ctx context.Context, source trustedCASource, 
 	}
 
 	desired.SetResourceVersion(current.GetResourceVersion())
+	desired.SetUID(current.GetUID())
 	_, err = p.resources.Update(ctx, desired, metav1.UpdateOptions{})
 	if err != nil {
 		return fmt.Errorf("updating KernelTrustedCA %s: %w", source.name, err)
@@ -238,7 +264,9 @@ func (p *TrustedCAPublisher) apply(ctx context.Context, source trustedCASource, 
 }
 
 func trustedCAObject(source trustedCASource, handoverUID types.UID) *unstructured.Unstructured {
-	controller, blockOwnerDeletion := true, true
+	// Deckhouse owns Module and ModuleConfig finalizers. A CA still follows
+	// its module owner through garbage collection without delaying its deletion.
+	blockOwnerDeletion := source.kind == "NFSStorageClass"
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": trustedCAGVR.Group + "/" + trustedCAGVR.Version,
 		"kind":       "KernelTrustedCA",
@@ -252,7 +280,7 @@ func trustedCAObject(source trustedCASource, handoverUID types.UID) *unstructure
 			},
 			"ownerReferences": []interface{}{map[string]interface{}{
 				"apiVersion": source.apiVersion, "kind": source.kind, "name": source.sourceName,
-				"uid": string(source.uid), "controller": controller, "blockOwnerDeletion": blockOwnerDeletion,
+				"uid": string(source.uid), "controller": true, "blockOwnerDeletion": blockOwnerDeletion,
 			}},
 		},
 		"spec": map[string]interface{}{"ca": source.ca},

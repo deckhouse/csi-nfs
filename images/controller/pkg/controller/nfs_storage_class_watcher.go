@@ -130,10 +130,9 @@ func RunNFSStorageClassWatcherController(
 			}
 
 			if nsc.DeletionTimestamp == nil {
-				nfsModuleConfig := &d8commonapi.ModuleConfig{}
-				err := cl.Get(ctx, types.NamespacedName{Name: cfg.CsiNfsModuleName, Namespace: ""}, nfsModuleConfig)
+				nfsModuleConfig, err := runtimeSettings(ctx, cl, cfg)
 				if err != nil {
-					log.Error(fmt.Sprintf("unable to get ModuleConfig, name: %s", cfg.CsiNfsModuleName), logger.Err(err))
+					log.Error(fmt.Sprintf("unable to get runtime settings, name: %s", cfg.CsiNfsModuleName), logger.Err(err))
 					return reconcile.Result{}, err
 				}
 
