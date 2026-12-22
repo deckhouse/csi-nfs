@@ -31,6 +31,8 @@ git:
     stageDependencies:
       install:
         - '**/*'
+      beforeSetup: []
+      setup: []
   - add: {{ .ModuleDir }}/images/{{ $.ImageName }}/scripts
     to: /package
     includePaths:
@@ -39,6 +41,8 @@ git:
     stageDependencies:
       install:
         - '**/*'
+      beforeSetup: []
+      setup: []
 
 shell:
   install:
@@ -142,7 +146,7 @@ from: {{ index $.Images "base/distroless" }}
 # One import, and nothing after it: the last layer has to carry the whole
 # package, scripts and payload together.
 import:
-  - image: {{ .ModuleNamePrefix }}{{ $.ImageName }}-binaries-artifact
+  - from: {{ .ModuleNamePrefix }}{{ $.ImageName }}-binaries-artifact
     add: /package
     to: /
     before: setup

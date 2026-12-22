@@ -12,7 +12,7 @@ shell:
 image: {{ .ModuleNamePrefix }}{{ .ImageName }}
 from: {{ index $.Images "base/distroless" }}
 import:
-  - image: {{ .ModuleNamePrefix }}{{ .ImageName }}-runtime-artifact
+  - from: {{ .ModuleNamePrefix }}{{ .ImageName }}-runtime-artifact
     add: /relocate
     to: /
     before: setup

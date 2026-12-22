@@ -11,6 +11,8 @@ git:
     stageDependencies:
       install:
         - '**/*'
+      beforeSetup: []
+      setup: []
   - add: {{ .ModuleDir }}
     to: /src/csi-nfs
     includePaths:
@@ -18,6 +20,8 @@ git:
     stageDependencies:
       install:
         - '**/*'
+      beforeSetup: []
+      setup: []
 
 secrets:
 - id: SOURCE_REPO
@@ -37,7 +41,7 @@ from: {{ index $.Images "builder/golang" }}
 final: false
 
 import:
-  - image: {{ .ModuleNamePrefix }}{{ .ImageName }}-src-artifact
+  - from: {{ .ModuleNamePrefix }}{{ .ImageName }}-src-artifact
     add: /src
     to: /src
     before: install
@@ -48,6 +52,9 @@ mount:
 secrets:
 - id: GOPROXY
   value: {{ .GOPROXY }}
+{{- if eq .SVACE_ENABLED "true" }}
+{{ include "ssdlc.svace.secrets" . }}
+{{- end }}
 
 shell:
   setup:
@@ -100,11 +107,11 @@ shell:
 image: {{ .ModuleNamePrefix }}{{ .ImageName }}
 from: {{ index $.Images "base/distroless" }}
 import:
-  - image: {{ .ModuleNamePrefix }}{{ .ImageName }}-runtime-artifact
+  - from: {{ .ModuleNamePrefix }}{{ .ImageName }}-runtime-artifact
     add: /relocate
     to: /
     before: setup
-  - image: {{ .ModuleNamePrefix }}{{ .ImageName }}-golang-artifact
+  - from: {{ .ModuleNamePrefix }}{{ .ImageName }}-golang-artifact
     add: /{{ $.ImageName }}
     to: /{{ $.ImageName }}
     before: install
@@ -113,5 +120,4 @@ git:
 imageSpec:
   config:
     entrypoint: ["/{{ $.ImageName }}"]
----
-{{- include "vex mitigation" (list $ $.ImageName) }}
+vex: images/{{ $.ImageName }}/known_vulnerabilities.vex

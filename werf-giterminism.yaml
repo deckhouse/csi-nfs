@@ -3,21 +3,19 @@ config:
   goTemplateRendering: # The rules for the Go-template functions to be able to pass build context to the release
     allowEnvVariables:
       - /CI_.+/
+      - SSDLC_MODULE_TAG
+      - SSDLC_MODULE_NAME
       - MODULES_MODULE_TAG
-      - WERF_DISABLE_META_TAGS
       - GOPROXY
       - FOX_GO_TOKEN
       - SOURCE_REPO
       - DISTRO_PACKAGES_PROXY
       - MODULE_EDITION
       - SVACE_ENABLED
-      - SVACE_ANALYZE_HOST
-      - SVACE_ANALYZE_SSH_USER
-      - ACTIONS_ID_TOKEN_REQUEST_TOKEN
-      - VAULT_KEY
-      - WERF_SIGN_KEY
     allowUncommittedFiles:
       - "base_images.yml"
+  allowUncommittedTemplates:
+    - .werf/ssdlc-svace.tmpl
   secrets:
     allowValueIds:
       - GOPROXY
@@ -25,15 +23,7 @@ config:
       - DISTRO_PACKAGES_PROXY
       - GO_PRIVATE_TOKEN
     allowEnvVariables:
-      - REGISTRY_USER
-      - REGISTRY_PASSWORD
-      - VAULT_ADDR
-      - WERF_SIGN_KEY
-      - WERF_VAULT_AUTH_ROLE
-      - WERF_VAULT_AUTH_JWT
-      - TRANSIT_SECRET_ENGINE_PATH
-      - ACTIONS_ID_TOKEN_REQUEST_TOKEN
-      - ACTIONS_ID_TOKEN_REQUEST_URL
+      - SSDLC_SVACE_S3_KEY
 
   stapel:
     mount:

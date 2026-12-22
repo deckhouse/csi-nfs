@@ -1,4 +1,9 @@
-# Edition module settings, default ee
-{{- $_ := set . "MODULE_EDITION" (env "MODULE_EDITION" "ee") }}
+# Edition module settings, default ee.
+# v2 Build.gitlab-ci.yml uses MODULE_EDITION as the registry segment (`se-plus`, `fe`),
+# while Go build tags cannot contain `-` (`seplus`) and `fe` shares the `ee` feature set.
+{{- $edition := env "MODULE_EDITION" "ee" }}
+{{- if eq $edition "fe" }}{{- $edition = "ee" }}{{- end }}
+{{- if eq $edition "se-plus" }}{{- $edition = "seplus" }}{{- end }}
+{{- $_ := set . "MODULE_EDITION" $edition }}
 
 # Component versions are in oss.yaml; images use get_oss_version_by_id (see .werf/defines/oss-yaml.tmpl).
