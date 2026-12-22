@@ -23,6 +23,8 @@ e2e
 .dmtlint.yaml
 .git
 .gitignore
+.gitlab
+Taskfile.fuzz.yml
 .gitlab-ci.yml
 .gitleaks.toml
 .golangci.yaml

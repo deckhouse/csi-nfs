@@ -72,3 +72,9 @@ git:
 imageSpec:
   config:
     entrypoint: ["/{{ $.ImageName }}"]
+
+---
+{{- $_ := set . "FuzzEngine" "go" }}
+{{- $_ := set . "FuzzSrcAdd" "/src/images/root-squash-probe" }}
+{{- $_ := set . "FuzzGoFlags" "-tags=ee" }}
+{{- include "fuzz image" . }}
