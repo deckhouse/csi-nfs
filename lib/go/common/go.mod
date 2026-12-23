@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/deckhouse/csi-nfs/api v0.0.0-20250116103144-d23aedd591a3
-	github.com/deckhouse/sds-common-lib v0.32.0
+	github.com/deckhouse/sds-common-lib v0.32.2
 	k8s.io/apimachinery v0.37.4
 )
 
