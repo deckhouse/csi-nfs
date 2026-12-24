@@ -274,6 +274,7 @@ cat CA1.crt CA2.crt CA3.crt | base64 -w0
 | Astra Linux (1.7 и 1.8) | 6.1.141-1-generic | нет | в ядре нет `CONFIG_NET_HANDSHAKE`: init-контейнер `net-handshake-checker` модуля завершается ошибкой в CI модуля |
 | Astra Linux (1.7 и 1.8) | 6.12.95-1-generic | не проверялось | наличие опций не проверялось |
 | ALT | 6.12.115-6.12-alt0.c10f.2 | да | e2e-тесты tls и mtls модуля идут на узле ALT |
+| Rocky Linux 9 | 5.14.0-570.17.1.el9_6 | да | e2e-тесты tls и mtls модуля идут на узле Rocky Linux 9.6; ядро старше 6.5, но опция `CONFIG_NET_HANDSHAKE=y` в нём есть |
 | Ubuntu 22.04 | 5.15.0-105-generic | нет | ядро старше 6.5; в e2e-тестах модуля указано, что tls и mtls на образе 22.04 работать не могут |
 | Ubuntu 24.04 | 6.8.0-124-generic | да | e2e-тесты tls и mtls модуля идут на Ubuntu 24.04 |
 | Debian 12 | 6.1.0-37-cloud-amd64 | нет | в ядре нет `CONFIG_NET_HANDSHAKE`: init-контейнер `net-handshake-checker` модуля завершается ошибкой в CI модуля |

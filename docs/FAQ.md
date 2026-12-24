@@ -274,6 +274,7 @@ The table lists the [supported operating systems](/products/kubernetes-platform/
 | Astra Linux (1.7 and 1.8) | 6.1.141-1-generic | no | the kernel has no `CONFIG_NET_HANDSHAKE`: the `net-handshake-checker` init container of the module fails in the CI of the module |
 | Astra Linux (1.7 and 1.8) | 6.12.95-1-generic | not checked | the options were not checked |
 | ALT | 6.12.115-6.12-alt0.c10f.2 | yes | the tls and mtls e2e tests of the module run on an ALT node |
+| Rocky Linux 9 | 5.14.0-570.17.1.el9_6 | yes | the tls and mtls e2e tests of the module run on a Rocky Linux 9.6 node; the kernel is older than 6.5 but has the `CONFIG_NET_HANDSHAKE=y` option |
 | Ubuntu 22.04 | 5.15.0-105-generic | no | the kernel is older than 6.5; the e2e tests of the module state that tls and mtls cannot work on the 22.04 image |
 | Ubuntu 24.04 | 6.8.0-124-generic | yes | the tls and mtls e2e tests of the module run on Ubuntu 24.04 |
 | Debian 12 | 6.1.0-37-cloud-amd64 | no | the kernel has no `CONFIG_NET_HANDSHAKE`: the `net-handshake-checker` init container of the module fails in the CI of the module |
