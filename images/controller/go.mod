@@ -8,7 +8,7 @@ require (
 	github.com/deckhouse/sds-common-lib v0.32.2
 	github.com/google/go-cmp v0.7.0
 	github.com/kubernetes-csi/external-snapshotter/client/v8 v8.7.0
-	github.com/onsi/ginkgo/v2 v2.40.0
+	github.com/onsi/ginkgo/v2 v2.40.2
 	github.com/onsi/gomega v1.47.2
 	github.com/prometheus/client_golang v1.25.0
 	k8s.io/api v0.37.4
