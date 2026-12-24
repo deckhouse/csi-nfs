@@ -7,6 +7,7 @@ highlights: []
 # Optional sections — delete rather than leave empty.
 # new_features: []
 improvements:
+  - "The CSI controller no longer takes port 4229 on the nodes: its liveness probe calls the driver over the CSI socket from inside the container, without the `livenessprobe` sidecar."
   - "The StorageClass and NFSStorageClass checks run as ValidatingAdmissionPolicies inside kube-apiserver instead of validating webhooks in the controller Pod, with the same rules and messages. An unavailable controller no longer blocks creating and changing StorageClasses in the cluster. The webhook server and its certificates are removed. The checks of NFSStorageClass against the module settings, and of the module settings against every NFSStorageClass, are ValidatingAdmissionPolicies as well."
   - "The CA certificates in `spec.tlsParameters.ca` of an NFSStorageClass are checked by the controller: an invalid CA is accepted by the API, the class gets `Ready=False` with the new reason `InvalidConfiguration` and is left out of the node truststore, and its StorageClass is not created or updated. Other configuration errors of the class get the same reason instead of `ReconcileFailed`."
 # fixes: []

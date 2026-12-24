@@ -151,7 +151,7 @@ storage.deckhouse.io/csi-nfs-node: ""
 {{- $_ := set $csiControllerConfig "provisionerTimeout" "1200s" }}
 {{- $_ := set $csiControllerConfig "snapshotterTimeout" "1200s" }}
 {{- $_ := set $csiControllerConfig "extraCreateMetadataEnabled" true }}
-{{- $_ := set $csiControllerConfig "livenessProbePort" 4229 }}
+{{- $_ := set $csiControllerConfig "controllerLivenessProbeCmd" (list "/csiprobe") }}
 {{- $_ := set $csiControllerConfig "csiControllerHaMode" true }}
 {{- $_ := set $csiControllerConfig "attacherEnabled" false }}
 {{- $_ := set $csiControllerConfig "forceCsiControllerPrivilegedContainer" true }}

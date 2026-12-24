@@ -17,6 +17,7 @@ git:
     to: /src/csi-nfs
     includePaths:
       - lib/go
+      - images/{{ $.ImageName }}/csiprobe
     stageDependencies:
       install:
         - '**/*'
@@ -66,6 +67,11 @@ shell:
     - |
       {{- include "image-build.build" (set $ "BuildCommand" (printf `go build -ldflags="-s -w" -tags "%s" -o /%s` .MODULE_EDITION $.ImageName)) | nindent 6 }}
     - chmod +x /{{ $.ImageName }}
+    - cd /src/csi-nfs/images/{{ $.ImageName }}/csiprobe
+    - GOPROXY=$(cat /run/secrets/GOPROXY) go mod download
+    - |
+      {{- include "image-build.build" (set $ "BuildCommand" `go build -ldflags="-s -w" -o /csiprobe`) | nindent 6 }}
+    - chmod 0755 /csiprobe
 
 ---
 image: {{ .ModuleNamePrefix }}{{ .ImageName }}-runtime-artifact
@@ -114,6 +120,10 @@ import:
   - from: {{ .ModuleNamePrefix }}{{ .ImageName }}-golang-artifact
     add: /{{ $.ImageName }}
     to: /{{ $.ImageName }}
+    before: install
+  - from: {{ .ModuleNamePrefix }}{{ .ImageName }}-golang-artifact
+    add: /csiprobe
+    to: /csiprobe
     before: install
 git:
 {{- include "image mount points" . }}
