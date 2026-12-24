@@ -3,7 +3,7 @@ module github.com/deckhouse/csi-nfs/images/tlshd
 go 1.27.5
 
 require (
-	github.com/deckhouse/sds-common-lib v0.32.2
+	github.com/deckhouse/sds-common-lib v0.32.3
 	github.com/spf13/cobra v1.10.2
 )
 
