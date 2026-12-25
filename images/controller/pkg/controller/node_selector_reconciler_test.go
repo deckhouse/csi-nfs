@@ -839,6 +839,41 @@ var _ = Describe(controller.NodeSelectorReconcilerName, func() {
 		})
 
 	})
+
+	Context("ReconcileNFSv3Labels()", func() {
+		const v3Label = "storage.deckhouse.io/csi-nfs-v3"
+
+		It("labels exactly the csi-nfs nodes while NFSv3 support is enabled", func() {
+			prepareNode(ctx, cl, "nfs-node", map[string]string{nfsNodeSelectorKey: ""})
+			prepareNode(ctx, cl, "other-node", map[string]string{"project": "other"})
+			prepareNode(ctx, cl, "former-nfs-node", map[string]string{"project": "other", v3Label: ""})
+
+			Expect(controller.ReconcileNFSv3Labels(ctx, cl, clusterWideCl, log, true)).To(Succeed())
+
+			checkNodeLabels(ctx, cl, "nfs-node", map[string]string{nfsNodeSelectorKey: "", v3Label: ""})
+			checkNodeLabels(ctx, cl, "other-node", map[string]string{"project": "other"})
+			checkNodeLabels(ctx, cl, "former-nfs-node", map[string]string{"project": "other"})
+		})
+
+		It("does not label nodes while NFSv3 support is disabled", func() {
+			prepareNode(ctx, cl, "nfs-node", map[string]string{nfsNodeSelectorKey: ""})
+
+			Expect(controller.ReconcileNFSv3Labels(ctx, cl, clusterWideCl, log, false)).To(Succeed())
+
+			checkNodeLabels(ctx, cl, "nfs-node", map[string]string{nfsNodeSelectorKey: ""})
+		})
+
+		It("after NFSv3 support is disabled keeps the label only on nodes with pods that use NFS volumes", func() {
+			prepareNode(ctx, cl, "idle-node", map[string]string{nfsNodeSelectorKey: "", v3Label: ""})
+			prepareNode(ctx, cl, "busy-node", map[string]string{nfsNodeSelectorKey: "", v3Label: ""})
+			preparePodWithPVC(ctx, cl, testNamespace, "user-pod", "busy-node", "pvc-v3", provisionerNFS)
+
+			Expect(controller.ReconcileNFSv3Labels(ctx, cl, clusterWideCl, log, false)).To(Succeed())
+
+			checkNodeLabels(ctx, cl, "idle-node", map[string]string{nfsNodeSelectorKey: ""})
+			checkNodeLabels(ctx, cl, "busy-node", map[string]string{nfsNodeSelectorKey: "", v3Label: ""})
+		})
+	})
 })
 
 //-------------------------------------------------------------------------------

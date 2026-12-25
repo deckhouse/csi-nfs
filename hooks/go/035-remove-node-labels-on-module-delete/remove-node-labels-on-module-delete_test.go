@@ -34,6 +34,7 @@ func TestNodeLabelCleanup(t *testing.T) {
 		{"storage.deckhouse.io/csi-nfs-node", "", true},
 		{"storage.deckhouse.io/csi-nfs-controller-node", "", true},
 		{"storage.deckhouse.io/csi-nfs-node", "manual", false},
+		{"storage.deckhouse.io/csi-nfs-v3", "", false},
 		{"storage.deckhouse.io/sds-replicated-volume-node", "", false},
 		{"topology.kubernetes.io/zone", "a", false},
 	} {

@@ -32,6 +32,8 @@ var _ = registry.RegisterFunc(&pkg.HookConfig{
 	OnAfterDeleteHelm: &pkg.OrderedConfig{Order: 20},
 }, handlerRemoveNodeLabelsOnModuleDelete)
 
+// storage.deckhouse.io/csi-nfs-v3 is left out on purpose: without it a Deckhouse
+// Engine node loses rpc.statd, and NFSv3 volumes outlive the module in running pods.
 var nodeLabels = modulehooks.NodeLabels{
 	"storage.deckhouse.io/csi-nfs-node":            "",
 	"storage.deckhouse.io/csi-nfs-controller-node": "",

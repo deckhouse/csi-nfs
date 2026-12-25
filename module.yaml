@@ -9,5 +9,5 @@ requirements:
   kubernetes: ">= 1.30"
   deckhouse: ">= 1.76.9"
   modules:
-    storage-foundation: ">= 1.2.1"
+    storage-foundation: ">= 1.4.0"
 namespace: "d8-csi-nfs"

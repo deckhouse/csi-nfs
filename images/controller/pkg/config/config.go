@@ -28,6 +28,7 @@ import (
 const (
 	ControllerNamespaceEnv               = "CONTROLLER_NAMESPACE"
 	ModuleV2EnabledEnv                   = "MODULE_V2_ENABLED"
+	NFSv3SupportEnv                      = "NFS_V3_SUPPORT"
 	HardcodedControllerNS                = "d8-csi-nfs"
 	ControllerName                       = "d8-controller"
 	DefaultHealthProbeBindAddressEnvName = "HEALTH_PROBE_BIND_ADDRESS"
@@ -71,6 +72,9 @@ type Options struct {
 	ControllerNamespace string
 	CsiNfsModuleName    string
 	ModuleV2Enabled     bool
+	// NFSv3Support mirrors the v3support setting of the module: the nodes it
+	// serves then need rpcbind and rpc.statd.
+	NFSv3Support bool
 	// StorageClassLabelIgnoredPrefixes is the union of a system (hardcoded in Helm
 	// internal values) and a user-configured (ModuleConfig) list of label-key prefixes.
 	// Labels on an NFSStorageClass whose keys start with any of these prefixes are
@@ -112,6 +116,7 @@ func NewConfig() *Options {
 
 	opts.CsiNfsModuleName = CsiNfsModuleName
 	opts.ModuleV2Enabled = os.Getenv(ModuleV2EnabledEnv) == "true"
+	opts.NFSv3Support = os.Getenv(NFSv3SupportEnv) == "true"
 	opts.RequeueNodeSelectorInterval = DefaultRequeueNodeSelectorInterval
 	opts.ConfigSecretName = ConfigSecretName
 

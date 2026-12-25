@@ -351,6 +351,18 @@ The module's `rpc.statd` and `sm-notify` are statically linked, so they cannot l
 
 The two daemons talk to each other over the portmapper protocol, which does not depend on the version, so a node may well run the host's `rpcbind` next to the module's `rpc.statd`.
 
+On Deckhouse Engine nodes the daemons arrive another way. Such a node has a read-only root and does not run bashible, so with `v3support` enabled the module puts the `storage.deckhouse.io/csi-nfs-v3` label on the nodes it serves, and the `storage-foundation` module delivers both daemons to the labeled Engine nodes as the signed system extension `nfsv3`. The extension is part of `storage-foundation` starting with v1.4.0, which the module requires. After `v3support` is disabled, an Engine node loses the daemons as soon as no pod on it uses an NFS volume. Disabling the module itself leaves the label and the daemons in place, because volumes in running pods may still need them. Once no pod uses NFSv3 volumes, remove the label:
+
+```shell
+d8 k label nodes -l storage.deckhouse.io/csi-nfs-v3 storage.deckhouse.io/csi-nfs-v3-
+```
+
+To check the delivery:
+
+```shell
+d8 k get nodeextensionrequest storage-foundation-nfsv3
+```
+
 To tell which daemon a node took from where, look at what is running on it:
 
 ```shell

@@ -44,6 +44,10 @@ import (
 const (
 	NodeSelectorReconcilerName = "nfs-node-selector-reconciler"
 	NFSNodeLabelKey            = "storage.deckhouse.io/csi-nfs-node"
+	// NFSv3NodeLabelKey marks the nodes that need rpcbind and rpc.statd. The
+	// storage-foundation module selects Deckhouse Engine nodes by it to deliver the
+	// two daemons there, so the key is a contract between the modules.
+	NFSv3NodeLabelKey = "storage.deckhouse.io/csi-nfs-v3"
 	// ControllerNodeLabelKey marks the csi-nfs nodes where csi-controller may run, see ReconcileControllerNodes.
 	ControllerNodeLabelKey = "storage.deckhouse.io/csi-nfs-controller-node"
 )
@@ -115,6 +119,10 @@ func (r *nodeSelectorReconciler) Start(ctx context.Context) error {
 			log.Error("Failed reconcile of NFS node selectors.", logger.Err(err))
 		}
 		log.Info("END reconcile of NFS node selectors.")
+
+		if err := ReconcileNFSv3Labels(ctx, r.cl, r.clusterWideClient, log, r.cfg.NFSv3Support); err != nil {
+			log.Error("Failed reconcile of NFSv3 node labels.", logger.Err(err))
+		}
 
 		log.Info("Start reconcile of csi-controller nodes.")
 		err = ReconcileControllerNodes(ctx, r.cl, r.clusterWideClient, log, r.cfg.ControllerNamespace)
@@ -268,6 +276,56 @@ func ReconcileNodeSelector(ctx context.Context, cl client.Client, clusterWideCli
 
 	log.Info("successfully reconciled NFS node selectors.")
 
+	return nil
+}
+
+// ReconcileNFSv3Labels keeps NFSv3NodeLabelKey on exactly the nodes that carry the
+// csi-nfs node label while NFSv3 support is enabled. Losing the label takes rpcbind
+// and rpc.statd away from a Deckhouse Engine node, so a node with pods that use NFS
+// volumes keeps it: those mounts may be NFSv3 and hold locks.
+func ReconcileNFSv3Labels(ctx context.Context, cl client.Client, clusterWideClient client.Reader, log logger.Logger, enabled bool) error {
+	log = log.Named("reconcileNFSv3Labels")
+	labels := map[string]string{NFSv3NodeLabelKey: ""}
+
+	wanted := newNodeMetadataList()
+	if enabled {
+		var err error
+		if wanted, err = GetNodesBySelector(ctx, cl, NFSNodeSelector); err != nil {
+			return fmt.Errorf("get csi-nfs nodes: %w", err)
+		}
+		for _, node := range wanted.Items {
+			if err := AddLabelsToNode(ctx, cl, clusterWideClient, log, node, labels); err != nil {
+				return fmt.Errorf("add labels %v to node %s: %w", labels, node.Name, err)
+			}
+		}
+	}
+
+	labeled, err := GetNodesBySelector(ctx, cl, labels)
+	if err != nil {
+		return fmt.Errorf("get nodes with labels %v: %w", labels, err)
+	}
+	extra := DiffNodeLists(labeled, wanted)
+	if len(extra.Items) == 0 {
+		return nil
+	}
+
+	namespaces := &corev1.NamespaceList{}
+	if err := clusterWideClient.List(ctx, namespaces); err != nil {
+		return fmt.Errorf("list namespaces: %w", err)
+	}
+	podsByNode, err := GetPodsMapWithNFSVolume(ctx, clusterWideClient, log, namespaces)
+	if err != nil {
+		return fmt.Errorf("get pods with NFS volumes: %w", err)
+	}
+	for _, node := range extra.Items {
+		if pods := len(podsByNode[node.Name]); pods > 0 {
+			log.Info(fmt.Sprintf("node %s has %d pods with NFS volumes, keep labels %v", node.Name, pods, labels))
+			continue
+		}
+		if err := RemoveLabelsFromNode(ctx, cl, clusterWideClient, log, node, labels); err != nil {
+			return fmt.Errorf("remove labels %v from node %s: %w", labels, node.Name, err)
+		}
+	}
 	return nil
 }
 

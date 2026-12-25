@@ -12,6 +12,9 @@
   "additionalControllerEnvs" (list
     (dict "name" "STORAGE_CLASS_LABEL_IGNORED_PREFIXES" "value" (join "," $ignoredPrefixes)))
 }}
+{{- if .Values.csiNfs.v3support }}
+{{- $_ := set $config "additionalControllerEnvs" (append $config.additionalControllerEnvs (dict "name" "NFS_V3_SUPPORT" "value" "true")) }}
+{{- end }}
 {{- if .Values.global.moduleV2Enabled }}
 {{- $_ := set $config "additionalControllerEnvs" (append $config.additionalControllerEnvs (dict "name" "MODULE_V2_ENABLED" "value" "true")) }}
 {{- end }}
