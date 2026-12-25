@@ -1,0 +1,41 @@
+date: "2026-12-25"
+summary: "The checks of NFS StorageClasses move from the module's webhooks into kube-apiserver, only cluster administrators can set the CA of an NFSStorageClass, and StorageClasses and Secrets that volumes still need are no longer deleted."
+
+highlights:
+  - "An unavailable module controller no longer blocks changes of NFSStorageClasses and of the StorageClasses of the module: the checks run in kube-apiserver."
+  - "Only cluster administrators can set `spec.tlsParameters.ca` of an NFSStorageClass, because every node trusts it."
+  - "In clusters with NFSStorageClasses that use TLS, `csi-controller` no longer runs on nodes whose kernel does not support RPC-with-TLS, where volumes with TLS were neither created nor deleted."
+  - "The module requires Kubernetes 1.30 and Deckhouse 1.76.9 or newer."
+
+new_features:
+  - "The module supports Module v2 of Deckhouse: its settings are read from the `Module` resource where Module v2 is enabled, and from ModuleConfig otherwise."
+
+improvements:
+  - "The CSI controller no longer takes port 4229 on the nodes: its liveness probe calls the driver over the CSI socket from inside the container, without the `livenessprobe` sidecar."
+  - "The StorageClass and NFSStorageClass checks run as ValidatingAdmissionPolicies inside kube-apiserver instead of validating webhooks in the controller Pod, with the same rules and messages. An unavailable controller no longer blocks changes of NFSStorageClasses, of the module settings and of the StorageClasses with the `nfs.csi.k8s.io` provisioner. The webhook server and its certificates are removed. The checks of NFSStorageClass against the module settings, and of the module settings against every NFSStorageClass, are ValidatingAdmissionPolicies as well."
+  - "The CA certificates in `spec.tlsParameters.ca` of an NFSStorageClass are checked by the controller: an invalid CA is accepted by the API, the class gets `Ready=False` with the new reason `InvalidConfiguration` and is left out of the node truststore, and its StorageClass is not created or updated. Other configuration errors of the class get the same reason instead of `ReconcileFailed`."
+
+fixes:
+  - "Nodes whose kernel does not support RPC-with-TLS (the `storage.deckhouse.io/tls-handshake=unsupported` label) are now excluded automatically for the classes with TLS and mTLS: pods with such volumes are not scheduled to them. While there is a class with TLS, `csi-controller` does not run on such a node either, even if there are classes without TLS, which the node still serves. Before, it could run there, and volumes with TLS were not created or deleted. If no other node is available, `csi-controller` stays there for the classes without TLS, see the FAQ. After the upgrade, volumes with TLS that were stuck in creation or deletion for this reason are created and deleted without manual steps."
+  - "The StorageClass of an NFSStorageClass and its Secret with the mount options are no longer deleted while volumes, unbound PersistentVolumeClaims or snapshots still need them. Deleting the NFSStorageClass, or changing it in a way that recreates the StorageClass, waits until they are gone; meanwhile the class has `Ready=False` with reason `InUse`. Without the Secret, volumes and snapshots of a deleted class could not be deleted."
+  - "The `storage.deckhouse.io/csi-nfs-node` label is removed again from the nodes that no NFSStorageClass selects any more. The controller looked for the Lease of the snapshot controller under a wrong name and stopped before it removed any label."
+  - "The label stays on a node while a Pod there uses a static NFS PersistentVolume, an inline CSI volume of the driver or a generic ephemeral volume. Only dynamically provisioned volumes were taken into account."
+  - "Disabling the module removes its label from the nodes."
+
+security:
+  - "Only cluster administrators can now set `spec.tlsParameters.ca` of an NFSStorageClass. Every node trusts the CA of every class for the kernel TLS handshakes of all storage modules, so a `ClusterEditor` or a manager of the module who could create a class with a CA could have any server name trusted, including the NFS server of another class. A ValidatingAdmissionPolicy rejects a new class with a CA, or an update that adds or changes the CA, unless the author may create `KernelTrustedCA` of storage-foundation; until a storage-foundation with that role is installed, only `cluster-admin` passes. Existing classes keep their CA, and their other fields stay available to `ClusterEditor`, as does the removal of the CA if the module settings have one."
+  - "Go dependencies with known vulnerabilities are updated."
+
+breaking:
+  - "Kubernetes 1.30 or newer is required. Admission denials now return HTTP 403 from a ValidatingAdmissionPolicy."
+  - "Deckhouse 1.76.9 or newer is required (1.72 before)."
+
+upgrade_notes:
+  - "Before the upgrade, make sure that nobody but cluster administrators creates NFSStorageClasses with `spec.tlsParameters.ca`, including CI and GitOps accounts: such requests are rejected after the upgrade."
+  - "During the upgrade, until Helm removes the old ValidatingWebhookConfigurations of the module, operations with NFSStorageClasses, with the module settings and with the StorageClasses that have the `nfs.csi.k8s.io` provisioner can fail with a webhook connection error; retry them. StorageClasses of other provisioners are not affected. For a few seconds between the removal of the webhooks and the start of the policies, these requests are not checked: do not change these objects during the upgrade."
+  - "During the upgrade, `csi-controller` is unavailable for up to a minute or so: creating, deleting, expanding and snapshotting volumes waits and then continues by itself. Mounted volumes keep working, and Pods are not restarted."
+  - "If there is a class with TLS and a node without RPC-with-TLS support, the upgrade enables the scheduler extender of the module, and `kube-scheduler` restarts once."
+
+known_issues:
+  - "In a high-availability cluster where only two nodes can run `csi-controller` and one of them is cordoned, an update of the module does not replace `csi-controller` until the node is available again. The previous version keeps working meanwhile."
+  - "A snapshot of a volume with TLS is not created, and may not be deleted, with the `csi-nfs-snapshot-class` VolumeSnapshotClass. Use the VolumeSnapshotClass with the name of the NFSStorageClass, or do not set `volumeSnapshotClassName`."

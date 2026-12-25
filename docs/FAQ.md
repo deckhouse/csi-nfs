@@ -146,7 +146,7 @@ In `csi-nfs`, snapshots are created by archiving the volume directory. The archi
      name: my-snapshot
      namespace: <namespace name where the PVC is located>
    spec:
-     volumeSnapshotClassName: csi-nfs-snapshot-class
+     volumeSnapshotClassName: <NFSStorageClass name>
      source:
        persistentVolumeClaimName: <PVC name for which you need to create the snapshot>
    EOF

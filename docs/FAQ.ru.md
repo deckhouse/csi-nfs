@@ -146,7 +146,7 @@ d8 k -n d8-csi-nfs rollout restart deployment csi-controller
      name: my-snapshot
      namespace: <имя неймспейса, в котором находится PVC>
    spec:
-     volumeSnapshotClassName: csi-nfs-snapshot-class
+     volumeSnapshotClassName: <имя NFSStorageClass>
      source:
        persistentVolumeClaimName: <имя PVC, для которого необходимо создать снимок>
    EOF
