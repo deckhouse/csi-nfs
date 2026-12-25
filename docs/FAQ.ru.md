@@ -152,6 +152,8 @@ d8 k -n d8-csi-nfs rollout restart deployment csi-controller
    EOF
    ```
 
+   Используйте VolumeSnapshotClass с именем NFSStorageClass: в нём заданы параметры монтирования этого класса. С `csi-nfs-snapshot-class` снимок тома с TLS не создаётся.
+
 1. Проверьте состояние созданного снимка командой:
 
    ```shell

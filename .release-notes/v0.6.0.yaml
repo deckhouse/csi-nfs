@@ -37,5 +37,5 @@ upgrade_notes:
   - "If there is a class with TLS and a node without RPC-with-TLS support, the upgrade enables the scheduler extender of the module, and `kube-scheduler` restarts once."
 
 known_issues:
-  - "In a high-availability cluster where only two nodes can run `csi-controller` and one of them is cordoned, an update of the module does not replace `csi-controller` until the node is available again. The previous version keeps working meanwhile."
+  - "In a high-availability cluster where only two nodes can run `csi-controller` and one of them is cordoned, an update of the module does not finish until the node is available again: one replica of `csi-controller`, of the new or of the previous version, keeps working, and the other node cannot be drained. Uncordon the node to finish the update."
   - "A snapshot of a volume with TLS is not created, and may not be deleted, with the `csi-nfs-snapshot-class` VolumeSnapshotClass. Use the VolumeSnapshotClass with the name of the NFSStorageClass, or do not set `volumeSnapshotClassName`."

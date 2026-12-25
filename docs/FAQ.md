@@ -152,6 +152,8 @@ In `csi-nfs`, snapshots are created by archiving the volume directory. The archi
    EOF
    ```
 
+   Use the VolumeSnapshotClass with the name of the NFSStorageClass: it has the mount options of the class. With `csi-nfs-snapshot-class`, a snapshot of a volume with TLS is not created.
+
 1. Check the status of the created snapshot using the following command:
 
    ```shell
