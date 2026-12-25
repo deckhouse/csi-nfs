@@ -92,6 +92,11 @@ properties:
       shedulerExtenderEnabled:
         type: boolean
         default: false
+      csiControllerSingleNode:
+        type: boolean
+        default: false
+        description: |
+          Set by a hook when only one node may run csi-controller. It then has one replica, because two replicas cannot share a node.
       storageClassLabelIgnoredPrefixesSystem:
         type: array
         description: |

@@ -272,7 +272,7 @@ spec:
 
                       Combines simple label matches and advanced matching expressions.
 
-                      If this parameter is omitted, NFS shares can be mounted on any node in the cluster running the Linux OS.
+                      If this parameter is omitted, NFS shares can be mounted on any node in the cluster running the Linux OS. With `connection.tls` or `connection.mtls`, the nodes whose kernel does not support RPC-with-TLS are always excluded.
                     minProperties: 1
                     properties:
                       matchExpressions:

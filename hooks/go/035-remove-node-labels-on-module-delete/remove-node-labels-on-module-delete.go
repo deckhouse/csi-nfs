@@ -33,7 +33,8 @@ var _ = registry.RegisterFunc(&pkg.HookConfig{
 }, handlerRemoveNodeLabelsOnModuleDelete)
 
 var nodeLabels = modulehooks.NodeLabels{
-	"storage.deckhouse.io/csi-nfs-node": "",
+	"storage.deckhouse.io/csi-nfs-node":            "",
+	"storage.deckhouse.io/csi-nfs-controller-node": "",
 }
 
 func handlerRemoveNodeLabelsOnModuleDelete(ctx context.Context, _ *pkg.HookInput) error {

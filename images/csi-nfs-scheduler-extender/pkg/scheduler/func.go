@@ -176,13 +176,9 @@ func GetNodeSelectorFromNFSStorageClasses(log logger.Logger, nfsStorageClasses *
 	nodeSelectorList := []*metav1.LabelSelector{}
 	for _, nfsStorageClass := range nfsStorageClasses.Items {
 		log.Debug(fmt.Sprintf("process NFSStorageClass %s.", nfsStorageClass.Name))
-		if nfsStorageClass.Spec.WorkloadNodes == nil || nfsStorageClass.Spec.WorkloadNodes.NodeSelector == nil {
-			log.Debug(fmt.Sprintf("NFSStorageClass %s has not NodeSelector. Add default NodeSelector %+v.", nfsStorageClass.Name, DefaultNodeSelector))
-			nodeSelectorList = append(nodeSelectorList, DefaultNodeSelector)
-			continue
-		}
-		log.Debug(fmt.Sprintf("add NodeSelector %+v from NFSStorageClass %s.", nfsStorageClass.Spec.WorkloadNodes.NodeSelector, nfsStorageClass.Name))
-		nodeSelectorList = append(nodeSelectorList, nfsStorageClass.Spec.WorkloadNodes.NodeSelector)
+		nodeSelector := nfsStorageClass.EffectiveNodeSelector(DefaultNodeSelector)
+		log.Debug(fmt.Sprintf("add NodeSelector %+v from NFSStorageClass %s.", nodeSelector, nfsStorageClass.Name))
+		nodeSelectorList = append(nodeSelectorList, nodeSelector)
 	}
 
 	// TODO: make unique nodeSelectorList

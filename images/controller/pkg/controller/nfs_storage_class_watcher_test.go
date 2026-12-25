@@ -476,6 +476,7 @@ type NFSStorageClassConfig struct {
 	ReclaimPolicy     string
 	VolumeBindingMode string
 	nodeSelector      metav1.LabelSelector
+	tls               bool
 }
 
 func generateNFSStorageClass(cfg NFSStorageClassConfig) *v1alpha1.NFSStorageClass {
@@ -485,6 +486,7 @@ func generateNFSStorageClass(cfg NFSStorageClassConfig) *v1alpha1.NFSStorageClas
 		Host:       cfg.Host,
 		Share:      cfg.Share,
 		NFSVersion: cfg.NFSVersion,
+		Tls:        cfg.tls,
 	}
 	nfsStorageClass.Spec.MountOptions = &v1alpha1.NFSStorageClassMountOptions{
 		MountMode:       cfg.MountMode,

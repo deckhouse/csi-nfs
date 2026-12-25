@@ -43,6 +43,12 @@
 storage.deckhouse.io/csi-nfs-node: ""
 {{- end }}
 
+{{- /* The module controller labels the csi-nfs nodes where csi-controller may run, see ReconcileControllerNodes. */}}
+{{- define "csi_controller_node_selector" }}
+storage.deckhouse.io/csi-nfs-node: ""
+storage.deckhouse.io/csi-nfs-controller-node: ""
+{{- end }}
+
 
 ###
 ### controller
@@ -152,7 +158,7 @@ storage.deckhouse.io/csi-nfs-node: ""
 {{- $_ := set $csiControllerConfig "snapshotterTimeout" "1200s" }}
 {{- $_ := set $csiControllerConfig "extraCreateMetadataEnabled" true }}
 {{- $_ := set $csiControllerConfig "controllerLivenessProbeCmd" (list "/csiprobe") }}
-{{- $_ := set $csiControllerConfig "csiControllerHaMode" true }}
+{{- $_ := set $csiControllerConfig "csiControllerHaMode" (not .Values.csiNfs.internal.csiControllerSingleNode) }}
 {{- $_ := set $csiControllerConfig "attacherEnabled" false }}
 {{- $_ := set $csiControllerConfig "forceCsiControllerPrivilegedContainer" true }}
 {{- $_ := set $csiControllerConfig "securityPolicyExceptionEnabled" true }}
@@ -161,7 +167,7 @@ storage.deckhouse.io/csi-nfs-node: ""
 {{- $_ := set $csiControllerConfig "additionalControllerVolumes" (include "csi_additional_controller_volume" . | fromYamlArray) }}
 {{- $_ := set $csiControllerConfig "additionalControllerVolumeMounts" (include "csi_additional_controller_volume_mounts" . | fromYamlArray) }}
 {{- $_ := set $csiControllerConfig "initContainers" (include "csi_init_containers" . | fromYamlArray) }}
-{{- $_ := set $csiControllerConfig "customNodeSelector" (include "csi_custom_node_selector" . | fromYaml) }}
+{{- $_ := set $csiControllerConfig "customNodeSelector" (include "csi_controller_node_selector" . | fromYaml) }}
 {{- $_ := set $csiControllerConfig "additionalContainers" (include "csi_controller_additional_containers" . | fromYamlArray) }}
 {{- $_ := set $csiControllerConfig "additionalControllerVPA" (include "csi_controller_additional_vpa" . | fromYamlArray) }}
 

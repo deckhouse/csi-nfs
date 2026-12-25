@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
@@ -42,13 +44,16 @@ import (
 const (
 	NodeSelectorReconcilerName = "nfs-node-selector-reconciler"
 	NFSNodeLabelKey            = "storage.deckhouse.io/csi-nfs-node"
+	// ControllerNodeLabelKey marks the csi-nfs nodes where csi-controller may run, see ReconcileControllerNodes.
+	ControllerNodeLabelKey = "storage.deckhouse.io/csi-nfs-controller-node"
 )
 
 var (
-	nfsNodeLabels      = map[string]string{NFSNodeLabelKey: ""}
-	NFSNodeSelector    = map[string]string{NFSNodeLabelKey: ""}
-	CSIControllerLabel = map[string]string{"app": "csi-controller"}
-	CSINodeLabel       = map[string]string{"app": "csi-nfs"}
+	nfsNodeLabels        = map[string]string{NFSNodeLabelKey: ""}
+	NFSNodeSelector      = map[string]string{NFSNodeLabelKey: ""}
+	controllerNodeLabels = map[string]string{ControllerNodeLabelKey: ""}
+	CSIControllerLabel   = map[string]string{"app": "csi-controller"}
+	CSINodeLabel         = map[string]string{"app": "csi-nfs"}
 	// csiNFSExternalSnapshotterLeaseName must match the Lease external-snapshotter
 	// actually creates. The sidecar passes "external-snapshotter-leader-" followed
 	// by the driver name (with "/" replaced by "-") to csi-lib-utils leaderelection,
@@ -110,6 +115,13 @@ func (r *nodeSelectorReconciler) Start(ctx context.Context) error {
 			log.Error("Failed reconcile of NFS node selectors.", logger.Err(err))
 		}
 		log.Info("END reconcile of NFS node selectors.")
+
+		log.Info("Start reconcile of csi-controller nodes.")
+		err = ReconcileControllerNodes(ctx, r.cl, r.clusterWideClient, log, r.cfg.ControllerNamespace)
+		if err != nil {
+			log.Error("Failed reconcile of csi-controller nodes.", logger.Err(err))
+		}
+		log.Info("END reconcile of csi-controller nodes.")
 
 		log.Info("Start reconcile of module pods.")
 		err = ReconcileModulePods(ctx, r.cl, r.clusterWideClient, log, r.cfg.ControllerNamespace, NFSNodeSelector, ModulePodSelectorList)
@@ -211,12 +223,17 @@ func ReconcileNodeSelector(ctx context.Context, cl client.Client, clusterWideCli
 	}
 	log.Debug(fmt.Sprintf("pods with NFS volume: %+v", podsMapWithNFSVolume))
 
+	nodesWithoutTLS, err := getNodesWithoutRequiredTLS(ctx, cl)
+	if err != nil {
+		return fmt.Errorf("[reconcileNodeSelector] %w", err)
+	}
+
 	for _, node := range nodesToRemove.Items {
 		log.Info(fmt.Sprintf("process remove label for node: %s", node.Name))
 
 		if node.Name == controllerNodeName {
 			log.Warn(fmt.Sprintf("node %s is csi-nfs controller node!", node.Name))
-			csiControllerRemovable, err := IsCSIControllerRemovable(ctx, clusterWideClient, log, NFSStorageClassProvisioner, namespaceList)
+			csiControllerRemovable, err := IsCSIControllerRemovable(ctx, clusterWideClient, log, NFSStorageClassProvisioner, namespaceList, nodesWithoutTLS[node.Name])
 			if err != nil {
 				err = fmt.Errorf("[reconcileNodeSelector] Failed check if can remove csi-nfs controller node: %w", err)
 				return err
@@ -254,6 +271,130 @@ func ReconcileNodeSelector(ctx context.Context, cl client.Client, clusterWideCli
 	return nil
 }
 
+// ReconcileControllerNodes labels the nodes where csi-controller may run: all csi-nfs nodes, but without those that
+// cannot serve RPC-with-TLS if a class needs it. One csi-controller creates and deletes the volumes of all classes, and
+// a volume without TLS can be created from any node. A class that is being deleted stays until its volumes are gone, so
+// it counts too. If no node with RPC-with-TLS can take the Pod, all csi-nfs nodes are labeled to keep the other classes working.
+// A node keeps the label while csi-controller may not leave it.
+func ReconcileControllerNodes(ctx context.Context, cl client.Client, reader client.Reader, log logger.Logger, namespace string) error {
+	log = log.Named("ReconcileControllerNodes")
+
+	csiNFSNodes, err := GetNodesBySelector(ctx, cl, NFSNodeSelector)
+	if err != nil {
+		return fmt.Errorf("[ReconcileControllerNodes] failed to list the csi-nfs nodes: %w", err)
+	}
+	labeledNodes, err := GetNodesBySelector(ctx, cl, controllerNodeLabels)
+	if err != nil {
+		return fmt.Errorf("[ReconcileControllerNodes] failed to list the csi-controller nodes: %w", err)
+	}
+	nodesWithoutTLS, err := getNodesWithoutRequiredTLS(ctx, cl)
+	if err != nil {
+		return fmt.Errorf("[ReconcileControllerNodes] %w", err)
+	}
+
+	pods := &corev1.PodList{}
+	if err := cl.List(ctx, pods, client.InNamespace(namespace), client.MatchingLabels(CSIControllerLabel)); err != nil {
+		return fmt.Errorf("[ReconcileControllerNodes] failed to list the csi-controller pods: %w", err)
+	}
+
+	occupied := map[string]bool{}
+	for _, pod := range pods.Items {
+		occupied[pod.Spec.NodeName] = true
+	}
+	nodeList := &corev1.NodeList{}
+	if err := reader.List(ctx, nodeList, client.MatchingLabels(NFSNodeSelector)); err != nil {
+		return fmt.Errorf("[ReconcileControllerNodes] failed to get the csi-nfs nodes: %w", err)
+	}
+	nodes := make(map[string]*corev1.Node, len(nodeList.Items))
+	for i := range nodeList.Items {
+		nodes[nodeList.Items[i].Name] = &nodeList.Items[i]
+	}
+
+	// placeable are the nodes that do not repel csi-controller, allowed are those of them that serve every class.
+	placeable, allowed := &metav1.PartialObjectMetadataList{}, &metav1.PartialObjectMetadataList{}
+	found := false
+	for _, item := range csiNFSNodes.Items {
+		node := nodes[item.Name]
+		if node == nil {
+			continue
+		}
+		taints := untoleratedTaints(node, pods)
+		// The label of a node with a taint of its own would only make the second replica wait for this node. Kubernetes
+		// sets and removes the node.kubernetes.io taints itself, so they do not change the label.
+		if !occupied[item.Name] && slices.ContainsFunc(taints, func(t corev1.Taint) bool { return !strings.HasPrefix(t.Key, "node.kubernetes.io/") }) {
+			continue
+		}
+		placeable.Items = append(placeable.Items, item)
+		if nodesWithoutTLS[item.Name] {
+			continue
+		}
+		allowed.Items = append(allowed.Items, item)
+		found = found || (len(taints) == 0 && !node.Spec.Unschedulable && isNodeReady(node))
+	}
+	if !found {
+		if len(nodesWithoutTLS) > 0 {
+			log.Warn("no csi-nfs node with RPC-with-TLS can take csi-controller: csi-controller may run on any csi-nfs node, volumes with TLS are not created.")
+		}
+		allowed = placeable
+		if len(placeable.Items) == 0 {
+			allowed = csiNFSNodes
+		}
+	}
+
+	// The labels are added first, so that csi-controller always has a node.
+	for _, node := range allowed.Items {
+		if err := AddLabelsToNode(ctx, cl, reader, log, node, controllerNodeLabels); err != nil {
+			return fmt.Errorf("[ReconcileControllerNodes] failed to label node %s: %w", node.Name, err)
+		}
+	}
+	nodesToRemove := DiffNodeLists(labeledNodes, allowed)
+	if len(nodesToRemove.Items) == 0 {
+		return nil
+	}
+	namespaces := &corev1.NamespaceList{}
+	if err := reader.List(ctx, namespaces); err != nil {
+		return fmt.Errorf("[ReconcileControllerNodes] failed to list the namespaces: %w", err)
+	}
+	for _, node := range nodesToRemove.Items {
+		if occupied[node.Name] {
+			removable, err := IsCSIControllerRemovable(ctx, reader, log, NFSStorageClassProvisioner, namespaces, nodesWithoutTLS[node.Name])
+			if err != nil {
+				return fmt.Errorf("[ReconcileControllerNodes] %w", err)
+			}
+			if !removable {
+				continue
+			}
+		}
+		if err := RemoveLabelsFromNode(ctx, cl, reader, log, node, controllerNodeLabels); err != nil {
+			return fmt.Errorf("[ReconcileControllerNodes] failed to remove the label from node %s: %w", node.Name, err)
+		}
+	}
+	return nil
+}
+
+// untoleratedTaints returns the taints that keep csi-controller off the node. The tolerations are those of its pods.
+func untoleratedTaints(node *corev1.Node, pods *corev1.PodList) []corev1.Taint {
+	if len(pods.Items) == 0 {
+		return nil
+	}
+	var taints []corev1.Taint
+	for _, taint := range node.Spec.Taints {
+		tolerated := slices.ContainsFunc(pods.Items[0].Spec.Tolerations, func(t corev1.Toleration) bool {
+			return t.ToleratesTaint(klog.Background(), &taint, false)
+		})
+		if taint.Effect != corev1.TaintEffectPreferNoSchedule && !tolerated {
+			taints = append(taints, taint)
+		}
+	}
+	return taints
+}
+
+func isNodeReady(node *corev1.Node) bool {
+	return slices.ContainsFunc(node.Status.Conditions, func(c corev1.NodeCondition) bool {
+		return c.Type == corev1.NodeReady && c.Status == corev1.ConditionTrue
+	})
+}
+
 func GetNodeSelectorFromNFSStorageClasses(log logger.Logger, nfsStorageClasses *v1alpha1.NFSStorageClassList) []*metav1.LabelSelector {
 	log = log.Named("GetNodeSelectorFromNFSStorageClasses")
 
@@ -265,12 +406,14 @@ func GetNodeSelectorFromNFSStorageClasses(log logger.Logger, nfsStorageClasses *
 	nodeSelectorList := []*metav1.LabelSelector{}
 	for _, nfsStorageClass := range nfsStorageClasses.Items {
 		log.Debug(fmt.Sprintf("process NFSStorageClass %s.", nfsStorageClass.Name))
-		if nfsStorageClass.Spec.WorkloadNodes == nil || nfsStorageClass.Spec.WorkloadNodes.NodeSelector == nil {
+		hasNodeSelector := nfsStorageClass.Spec.WorkloadNodes != nil && nfsStorageClass.Spec.WorkloadNodes.NodeSelector != nil
+		if !hasNodeSelector && !nfsStorageClass.UsesTLS() {
 			log.Debug(fmt.Sprintf("NFSStorageClass %s has not NodeSelector. Return default NodeSelector %+v.", nfsStorageClass.Name, DefaultNodeSelector))
 			return []*metav1.LabelSelector{DefaultNodeSelector}
 		}
-		log.Debug(fmt.Sprintf("add NodeSelector %+v from NFSStorageClass %s.", nfsStorageClass.Spec.WorkloadNodes.NodeSelector, nfsStorageClass.Name))
-		nodeSelectorList = append(nodeSelectorList, nfsStorageClass.Spec.WorkloadNodes.NodeSelector)
+		nodeSelector := nfsStorageClass.EffectiveNodeSelector(DefaultNodeSelector)
+		log.Debug(fmt.Sprintf("add NodeSelector %+v from NFSStorageClass %s.", nodeSelector, nfsStorageClass.Name))
+		nodeSelectorList = append(nodeSelectorList, nodeSelector)
 	}
 
 	// TODO: make unique nodeSelectorList
@@ -579,6 +722,10 @@ func GetPendingVolumeSnapshots(ctx context.Context, clusterWideClient client.Rea
 
 			pvc := &corev1.PersistentVolumeClaim{}
 			err = clusterWideClient.Get(ctx, client.ObjectKey{Namespace: snapshot.Namespace, Name: *snapshot.Spec.Source.PersistentVolumeClaimName}, pvc)
+			if apierrors.IsNotFound(err) {
+				// There is nothing to take the snapshot of.
+				continue
+			}
 			if err != nil {
 				err = fmt.Errorf("[GetPendingVolumeSnapshots] Failed get pvc %s/%s for snapshot %s/%s: %v", snapshot.Namespace, *snapshot.Spec.Source.PersistentVolumeClaimName, snapshot.Namespace, snapshot.Name, err)
 				return nil, err
@@ -586,7 +733,11 @@ func GetPendingVolumeSnapshots(ctx context.Context, clusterWideClient client.Rea
 			log.Info(fmt.Sprintf("found PVC %s/%s for volumesnapshot %s/%s.", pvc.Namespace, pvc.Name, snapshot.Namespace, snapshot.Name))
 			log.Debug(fmt.Sprintf("PVC: %+v", pvc))
 
-			if pvc.Annotations["volume.kubernetes.io/storage-provisioner"] == provisioner {
+			usesDriver, err := claimUsesDriver(ctx, clusterWideClient, pvc, provisioner)
+			if client.IgnoreNotFound(err) != nil {
+				return nil, fmt.Errorf("[GetPendingVolumeSnapshots] volumesnapshot %s/%s: %w", snapshot.Namespace, snapshot.Name, err)
+			}
+			if usesDriver {
 				log.Debug(fmt.Sprintf("PVC %s/%s has NFS storage provisioner. Append volumesnapshot %s/%s to pendingSnapshots.", pvc.Namespace, pvc.Name, snapshot.Namespace, snapshot.Name))
 				pendingSnapshots = append(pendingSnapshots, snapshot)
 			}
@@ -627,13 +778,69 @@ func GetPendingPersistentVolumeClaims(ctx context.Context, clusterWideClient cli
 	return pendingPVCs, nil
 }
 
-func IsCSIControllerRemovable(ctx context.Context, clusterWideClient client.Reader, log logger.Logger, provisioner string, namespaceList *corev1.NamespaceList) (bool, error) {
+// getNodesWithoutRequiredTLS returns the names of the nodes that cannot serve RPC-with-TLS, if any NFSStorageClass
+// needs it.
+func getNodesWithoutRequiredTLS(ctx context.Context, cl client.Client) (map[string]bool, error) {
+	nfsStorageClasses := &v1alpha1.NFSStorageClassList{}
+	if err := cl.List(ctx, nfsStorageClasses); err != nil {
+		return nil, fmt.Errorf("failed to list NFSStorageClasses: %w", err)
+	}
+	if !slices.ContainsFunc(nfsStorageClasses.Items, func(c v1alpha1.NFSStorageClass) bool { return c.UsesTLS() }) {
+		return nil, nil
+	}
+	nodes, err := GetNodesBySelector(ctx, cl, map[string]string{v1alpha1.TLSHandshakeNodeLabelKey: v1alpha1.TLSHandshakeUnsupported})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the nodes without RPC-with-TLS: %w", err)
+	}
+	names := make(map[string]bool, len(nodes.Items))
+	for _, node := range nodes.Items {
+		names[node.Name] = true
+	}
+	return names, nil
+}
+
+// canBeTakenWithoutTLS reports whether the snapshot can be taken on a node without RPC-with-TLS: its source volume exists
+// and is mounted without TLS.
+func canBeTakenWithoutTLS(ctx context.Context, reader client.Reader, snapshot *snapshotv1.VolumeSnapshot) (bool, error) {
+	pvc := &corev1.PersistentVolumeClaim{}
+	key := client.ObjectKey{Namespace: snapshot.Namespace, Name: *snapshot.Spec.Source.PersistentVolumeClaimName}
+	if err := reader.Get(ctx, key, pvc); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	if pvc.Spec.VolumeName == "" {
+		return false, nil
+	}
+	pv := &corev1.PersistentVolume{}
+	if err := reader.Get(ctx, client.ObjectKey{Name: pvc.Spec.VolumeName}, pv); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return !slices.ContainsFunc(pv.Spec.MountOptions, func(o string) bool { return strings.HasPrefix(o, "xprtsec=") }), nil
+}
+
+// IsCSIControllerRemovable reports whether csi-controller may leave its node. On a node without the RPC-with-TLS that a
+// class needs, only the snapshots that can be taken there keep it. A volume or a snapshot with TLS is never completed
+// there and would hold csi-controller forever.
+func IsCSIControllerRemovable(ctx context.Context, clusterWideClient client.Reader, log logger.Logger, provisioner string, namespaceList *corev1.NamespaceList, nodeWithoutTLS bool) (bool, error) {
 	log = log.Named("CheckIfCanRemoveControllerNode")
 
 	pendingSnapshots, err := GetPendingVolumeSnapshots(ctx, clusterWideClient, log, provisioner, namespaceList)
 	if err != nil {
 		err = fmt.Errorf("[CheckIfCanRemoveControllerNode] Failed get pending volumesnapshots: %w", err)
 		return false, err
+	}
+
+	if nodeWithoutTLS {
+		snapshots := pendingSnapshots
+		pendingSnapshots = nil
+		for i := range snapshots {
+			canBeTaken, err := canBeTakenWithoutTLS(ctx, clusterWideClient, &snapshots[i])
+			if err != nil {
+				return false, fmt.Errorf("[CheckIfCanRemoveControllerNode] failed to get the volume of volumesnapshot %s/%s: %w", snapshots[i].Namespace, snapshots[i].Name, err)
+			}
+			if canBeTaken {
+				pendingSnapshots = append(pendingSnapshots, snapshots[i])
+			}
+		}
 	}
 
 	if len(pendingSnapshots) > 0 {
@@ -644,6 +851,10 @@ func IsCSIControllerRemovable(ctx context.Context, clusterWideClient client.Read
 		log.Warn(fmt.Sprintf("found %d pending volumesnapshots: %v", len(pendingSnapshots), pendingSnapshotNames))
 		log.Debug(fmt.Sprintf("pending volumesnapshots: %+v", pendingSnapshots))
 		return false, nil
+	}
+
+	if nodeWithoutTLS {
+		return true, nil
 	}
 
 	pendingPVCs, err := GetPendingPersistentVolumeClaims(ctx, clusterWideClient, log, provisioner, namespaceList)
@@ -699,6 +910,11 @@ func ReconcileModulePods(
 	log.Info(fmt.Sprintf("csi-nfs node names: %v", csiNFSNodeNames))
 	log.Debug(fmt.Sprintf("csi-nfs node names map: %+v", csiNFSNodeNamesMap))
 
+	controllerNodes, err := GetNodesBySelector(ctx, cl, controllerNodeLabels)
+	if err != nil {
+		return fmt.Errorf("[ReconcileModulePods] failed to list the csi-controller nodes: %w", err)
+	}
+
 	csiControllerPods := []*corev1.Pod{}
 	for i := 0; i < len(modulePods.Items); i++ {
 		pod := &modulePods.Items[i]
@@ -724,7 +940,11 @@ func ReconcileModulePods(
 			continue
 		}
 
-		if _, ok := csiNFSNodeNamesMap[pod.Spec.NodeName]; ok {
+		_, onCSINFSNode := csiNFSNodeNamesMap[pod.Spec.NodeName]
+		// A Pod that does not require the label of the csi-controller nodes, which one of an older version does not,
+		// could return to the same node.
+		_, needsControllerNode := pod.Spec.NodeSelector[ControllerNodeLabelKey]
+		if onCSINFSNode && (!needsControllerNode || ContainsNode(controllerNodes, pod.Spec.NodeName)) {
 			log.Debug(fmt.Sprintf("pod %s/%s assigned to node %s that in csi-nfs nodes: %v.", pod.Namespace, pod.Name, pod.Spec.NodeName, csiNFSNodeNames))
 			continue
 		}
@@ -750,7 +970,7 @@ func ReconcileModulePods(
 	for _, pod := range csiControllerPods {
 		csiControllerPodNames = append(csiControllerPodNames, fmt.Sprintf("%s/%s on node %s", pod.Namespace, pod.Name, pod.Spec.NodeName))
 	}
-	log.Warn(fmt.Sprintf("found %d csi-controller pods that assigned to nodes not in csi-nfs nodes: %v.", len(csiControllerPods), csiNFSNodeNames))
+	log.Warn(fmt.Sprintf("found %d csi-controller pods on the nodes where csi-controller must not run.", len(csiControllerPods)))
 	log.Info(fmt.Sprintf("csi-controller pods: %v", csiControllerPodNames))
 
 	namespaceList := &corev1.NamespaceList{}
@@ -761,20 +981,24 @@ func ReconcileModulePods(
 	}
 	log.Debug(fmt.Sprintf("found %d namespaces.", len(namespaceList.Items)))
 
-	csiControllerRemovable, err := IsCSIControllerRemovable(ctx, clusterWideClient, log, NFSStorageClassProvisioner, namespaceList)
+	nodesWithoutTLS, err := getNodesWithoutRequiredTLS(ctx, cl)
 	if err != nil {
-		err = fmt.Errorf("[ReconcileModulePods] Failed check if can remove csi-nfs controller node: %w", err)
-		return err
+		return fmt.Errorf("[ReconcileModulePods] %w", err)
 	}
-	if csiControllerRemovable {
-		log.Warn("found csi-controller pods that assigned to nodes not in csi-nfs nodes. Remove csi-nfs controller pods.")
-		for _, pod := range csiControllerPods {
-			log.Info(fmt.Sprintf("remove csi-controller pod %s/%s.", pod.Namespace, pod.Name))
-			err := cl.Delete(ctx, pod)
-			if err != nil {
-				err = fmt.Errorf("[ReconcileModulePods] Failed remove csi-nfs controller pod %s/%s: %w", pod.Namespace, pod.Name, err)
-				return err
-			}
+
+	for _, pod := range csiControllerPods {
+		csiControllerRemovable, err := IsCSIControllerRemovable(ctx, clusterWideClient, log, NFSStorageClassProvisioner, namespaceList, nodesWithoutTLS[pod.Spec.NodeName])
+		if err != nil {
+			err = fmt.Errorf("[ReconcileModulePods] Failed check if can remove csi-nfs controller node: %w", err)
+			return err
+		}
+		if !csiControllerRemovable {
+			continue
+		}
+		log.Warn(fmt.Sprintf("remove csi-controller pod %s/%s: csi-controller must not run on its node %s.", pod.Namespace, pod.Name, pod.Spec.NodeName))
+		if err := cl.Delete(ctx, pod); err != nil {
+			err = fmt.Errorf("[ReconcileModulePods] Failed remove csi-nfs controller pod %s/%s: %w", pod.Namespace, pod.Name, err)
+			return err
 		}
 	}
 
@@ -818,7 +1042,16 @@ func podVolumeUsesNFS(ctx context.Context, cl client.Reader, pod *corev1.Pod, vo
 		}
 		return false, fmt.Errorf("[GetPodsMapWithNFSVolume] Failed get pvc %s/%s for pod %s/%s: %w", pod.Namespace, claimName, pod.Namespace, pod.Name, err)
 	}
-	if pvc.Annotations["volume.kubernetes.io/storage-provisioner"] == NFSStorageClassProvisioner {
+	usesNFS, err := claimUsesDriver(ctx, cl, pvc, NFSStorageClassProvisioner)
+	if err != nil {
+		return false, fmt.Errorf("[GetPodsMapWithNFSVolume] pod %s/%s: %w", pod.Namespace, pod.Name, err)
+	}
+	return usesNFS, nil
+}
+
+// claimUsesDriver reports whether the claim was provisioned by the driver or is bound to a PV of the driver.
+func claimUsesDriver(ctx context.Context, cl client.Reader, pvc *corev1.PersistentVolumeClaim, driver string) (bool, error) {
+	if pvc.Annotations["volume.kubernetes.io/storage-provisioner"] == driver {
 		return true, nil
 	}
 	if pvc.Spec.VolumeName == "" {
@@ -827,7 +1060,7 @@ func podVolumeUsesNFS(ctx context.Context, cl client.Reader, pod *corev1.Pod, vo
 
 	pv := &corev1.PersistentVolume{}
 	if err := cl.Get(ctx, client.ObjectKey{Name: pvc.Spec.VolumeName}, pv); err != nil {
-		return false, fmt.Errorf("[GetPodsMapWithNFSVolume] Failed get pv %s for pvc %s/%s: %w", pvc.Spec.VolumeName, pod.Namespace, pvc.Name, err)
+		return false, fmt.Errorf("failed to get pv %s of pvc %s/%s: %w", pvc.Spec.VolumeName, pvc.Namespace, pvc.Name, err)
 	}
-	return pv.Spec.CSI != nil && pv.Spec.CSI.Driver == NFSStorageClassProvisioner, nil
+	return pv.Spec.CSI != nil && pv.Spec.CSI.Driver == driver, nil
 }

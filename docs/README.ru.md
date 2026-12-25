@@ -108,6 +108,6 @@ spec:
 EOF
 ```
 
-Управляющие поды CSI-драйвера размещаются на узлах кластера согласно суммаризации [параметра `workloadNodes`](./cr.html#nfsstorageclass-v1alpha1-spec-workloadnodes) всех NFSStorageClass. При отсутствии параметра `workloadNodes` в NFSStorageClass полезная нагрузка будет размещена на всех узлах.
+Управляющие поды CSI-драйвера размещаются на узлах кластера согласно суммаризации [параметра `workloadNodes`](./cr.html#nfsstorageclass-v1alpha1-spec-workloadnodes) всех NFSStorageClass. При отсутствии параметра `workloadNodes` в NFSStorageClass полезная нагрузка будет размещена на всех узлах. Для класса с TLS всегда исключаются [узлы без поддержки RPC-with-TLS](./faq.html#на-каких-операционных-системах-и-ядрах-работает-rpc-with-tls).
 
 Для каждого PV будет создаваться каталог `<директория из share>/<имя PV>`. Чтобы называть каталоги по PVC, используйте параметр `spec.connection.subDir`, см. [FAQ](./faq.html#как-задать-имя-каталога-тома-на-nfs-сервере).

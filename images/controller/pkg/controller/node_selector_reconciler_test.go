@@ -534,6 +534,281 @@ var _ = Describe(controller.NodeSelectorReconcilerName, func() {
 			checkRemovedPod(ctx, cl, controllerNamespace, "csi-nfs-node-9e")
 		})
 
+		Context("Scenario 11: csi-controller runs on a node that cannot serve RPC-with-TLS", func() {
+			const (
+				noTLSNode = "no-tls-node"
+				tlsNode   = "tls-node"
+			)
+
+			// reconcile returns whether the csi-nfs label and csi-controller are still on the node.
+			reconcile := func() (served, controllerStays bool) {
+				GinkgoHelper()
+				Expect(controller.ReconcileNodeSelector(ctx, cl, clusterWideCl, log, controllerNamespace)).To(Succeed())
+				Expect(controller.ReconcileControllerNodes(ctx, cl, clusterWideCl, log, controllerNamespace)).To(Succeed())
+				Expect(controller.ReconcileModulePods(ctx, cl, clusterWideCl, log, controllerNamespace, controller.NFSNodeSelector, controller.ModulePodSelectorList)).To(Succeed())
+				node := &corev1.Node{}
+				Expect(cl.Get(ctx, client.ObjectKey{Name: noTLSNode}, node)).To(Succeed())
+				_, served = node.Labels[nfsNodeSelectorKey]
+				err := cl.Get(ctx, client.ObjectKey{Namespace: controllerNamespace, Name: "csi-controller"}, &corev1.Pod{})
+				Expect(client.IgnoreNotFound(err)).To(Succeed())
+				return served, err == nil
+			}
+			expectResult := func(wantServed, wantController bool) {
+				GinkgoHelper()
+				served, controllerStays := reconcile()
+				Expect(served).To(Equal(wantServed), "the csi-nfs label")
+				Expect(controllerStays).To(Equal(wantController), "csi-controller")
+			}
+			// controllerNodes returns the nodes where csi-controller can be scheduled.
+			controllerNodes := func() []string {
+				GinkgoHelper()
+				nodes := &corev1.NodeList{}
+				Expect(cl.List(ctx, nodes, client.MatchingLabels{controller.ControllerNodeLabelKey: ""})).To(Succeed())
+				names := []string{}
+				for _, node := range nodes.Items {
+					names = append(names, node.Name)
+				}
+				return names
+			}
+			createClass := func(name string, tls bool) {
+				GinkgoHelper()
+				nfsSCConfig.Name = name
+				nfsSCConfig.tls = tls
+				Expect(cl.Create(ctx, generateNFSStorageClass(nfsSCConfig))).To(Succeed())
+			}
+			updateNode := func(name string, change func(*corev1.Node)) {
+				GinkgoHelper()
+				node := &corev1.Node{}
+				Expect(cl.Get(ctx, client.ObjectKey{Name: name}, node)).To(Succeed())
+				change(node)
+				Expect(cl.Update(ctx, node)).To(Succeed())
+			}
+			setReady := func(name string, status corev1.ConditionStatus) {
+				GinkgoHelper()
+				node := &corev1.Node{}
+				Expect(cl.Get(ctx, client.ObjectKey{Name: name}, node)).To(Succeed())
+				node.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: status}}
+				Expect(cl.Status().Update(ctx, node)).To(Succeed())
+			}
+			createSnapshot := func(volumeName string, mountOptions ...string) {
+				GinkgoHelper()
+				pvc := generatePVC(testNamespace, "pvc", provisionerNFS, corev1.ClaimPending)
+				if volumeName != "" {
+					pvc.Spec.VolumeName = volumeName
+					pvc.Status.Phase = corev1.ClaimBound
+					Expect(cl.Create(ctx, &corev1.PersistentVolume{
+						ObjectMeta: metav1.ObjectMeta{Name: volumeName},
+						Spec: corev1.PersistentVolumeSpec{
+							MountOptions:           mountOptions,
+							PersistentVolumeSource: corev1.PersistentVolumeSource{CSI: &corev1.CSIPersistentVolumeSource{Driver: provisionerNFS}},
+						},
+					})).To(Succeed())
+				}
+				Expect(cl.Create(ctx, pvc)).To(Succeed())
+				Expect(cl.Create(ctx, &snapshotv1.VolumeSnapshot{
+					ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "snapshot"},
+					Spec:       snapshotv1.VolumeSnapshotSpec{Source: snapshotv1.VolumeSnapshotSource{PersistentVolumeClaimName: ptr.To("pvc")}},
+				})).To(Succeed())
+			}
+
+			BeforeEach(func() {
+				prepareNode(ctx, cl, noTLSNode, map[string]string{
+					"kubernetes.io/os": "linux", nfsNodeSelectorKey: "", controller.ControllerNodeLabelKey: "",
+					"storage.deckhouse.io/tls-handshake": "unsupported",
+				})
+				prepareNode(ctx, cl, tlsNode, map[string]string{"kubernetes.io/os": "linux"})
+				setReady(noTLSNode, corev1.ConditionTrue)
+				setReady(tlsNode, corev1.ConditionTrue)
+				makeNodeAsController(ctx, cl, noTLSNode, controllerNamespace)
+				pod := generateModulePod("csi-controller", controllerNamespace, noTLSNode, controller.CSIControllerLabel)
+				pod.Spec.Tolerations = []corev1.Toleration{{Key: "tolerated", Operator: corev1.TolerationOpExists}}
+				pod.Spec.NodeSelector = map[string]string{nfsNodeSelectorKey: "", controller.ControllerNodeLabelKey: ""}
+				Expect(cl.Create(ctx, pod)).To(Succeed())
+			})
+
+			It("only classes with TLS, a pending PVC -> csi-controller leaves the node", func() {
+				createClass("tls", true)
+				preparePVC(ctx, cl, testNamespace, "pvc", provisionerNFS, corev1.ClaimPending)
+				expectResult(false, false)
+				Expect(controllerNodes()).To(ConsistOf(tlsNode))
+			})
+
+			It("the pod is left on a node without the label, a pending PVC -> the pod is removed", func() {
+				createClass("tls", true)
+				preparePVC(ctx, cl, testNamespace, "pvc", provisionerNFS, corev1.ClaimPending)
+				updateNode(noTLSNode, func(node *corev1.Node) { delete(node.Labels, nfsNodeSelectorKey) })
+				expectResult(false, false)
+			})
+
+			It("a class with TLS and a class without it -> only csi-controller leaves the node", func() {
+				createClass("tls", true)
+				createClass("plain", false)
+				prepareModulePod(ctx, cl, "csi-nfs-node", controllerNamespace, noTLSNode, controller.CSINodeLabel)
+				preparePodWithPVC(ctx, cl, testNamespace, "user-pod", noTLSNode, "plain-pvc", provisionerNFS)
+				preparePVC(ctx, cl, testNamespace, "pvc", provisionerNFS, corev1.ClaimPending)
+				expectResult(true, false)
+				Expect(controllerNodes()).To(ConsistOf(tlsNode))
+				checkRemainingPod(ctx, cl, controllerNamespace, "csi-nfs-node", noTLSNode, controller.CSINodeLabel)
+			})
+
+			It("a pod with a volume keeps the csi-nfs label on the node, but not csi-controller", func() {
+				createClass("tls", true)
+				preparePodWithPVC(ctx, cl, testNamespace, "user-pod", noTLSNode, "plain-pvc", provisionerNFS)
+				expectResult(true, false)
+			})
+
+			It("the class with TLS is deleted -> csi-controller may run on the node again", func() {
+				createClass("plain", false)
+				createClass("tls", true)
+				expectResult(true, false)
+				Expect(controllerNodes()).To(ConsistOf(tlsNode))
+				Expect(cl.Delete(ctx, generateNFSStorageClass(nfsSCConfig))).To(Succeed())
+				reconcile()
+				Expect(controllerNodes()).To(ConsistOf(tlsNode, noTLSNode))
+			})
+
+			DescribeTable("no node with RPC-with-TLS can take csi-controller -> it stays, and leaves when there is one",
+				func(breakNode, repairNode func()) {
+					createClass("tls", true)
+					createClass("plain", false)
+					breakNode()
+					for range 2 {
+						expectResult(true, true)
+						Expect(controllerNodes()).To(ContainElement(noTLSNode))
+					}
+					repairNode()
+					expectResult(true, false)
+					Expect(controllerNodes()).To(ConsistOf(tlsNode))
+				},
+				Entry("labeled too",
+					func() {
+						updateNode(tlsNode, func(n *corev1.Node) { n.Labels["storage.deckhouse.io/tls-handshake"] = "unsupported" })
+					},
+					func() {
+						updateNode(tlsNode, func(n *corev1.Node) { delete(n.Labels, "storage.deckhouse.io/tls-handshake") })
+					}),
+				Entry("not Ready",
+					func() { setReady(tlsNode, corev1.ConditionUnknown) },
+					func() { setReady(tlsNode, corev1.ConditionTrue) }),
+				Entry("tainted",
+					func() {
+						updateNode(tlsNode, func(n *corev1.Node) {
+							n.Spec.Taints = []corev1.Taint{{Key: "other", Effect: corev1.TaintEffectNoSchedule}}
+						})
+					},
+					func() {
+						updateNode(tlsNode, func(n *corev1.Node) {
+							n.Spec.Taints = []corev1.Taint{
+								{Key: "tolerated", Effect: corev1.TaintEffectNoSchedule},
+								{Key: "other", Effect: corev1.TaintEffectPreferNoSchedule},
+							}
+						})
+					}),
+				Entry("cordoned",
+					func() { updateNode(tlsNode, func(n *corev1.Node) { n.Spec.Unschedulable = true }) },
+					func() { updateNode(tlsNode, func(n *corev1.Node) { n.Spec.Unschedulable = false }) }),
+			)
+
+			DescribeTable("a second node with RPC-with-TLS cannot take csi-controller now",
+				func(labeled bool, change func(*corev1.Node)) {
+					createClass("tls", true)
+					createClass("plain", false)
+					prepareNode(ctx, cl, "second", map[string]string{"kubernetes.io/os": "linux"})
+					setReady("second", corev1.ConditionTrue)
+					updateNode("second", change)
+					expectResult(true, false)
+					want := []string{tlsNode}
+					if labeled {
+						want = append(want, "second")
+					}
+					Expect(controllerNodes()).To(ConsistOf(want))
+				},
+				Entry("a taint of the node -> no label, so that csi-controller has one replica", false, func(n *corev1.Node) {
+					n.Spec.Taints = []corev1.Taint{{Key: "other", Effect: corev1.TaintEffectNoSchedule}}
+				}),
+				Entry("cordoned for a while -> the label stays", true, func(n *corev1.Node) {
+					n.Spec.Unschedulable = true
+					n.Spec.Taints = []corev1.Taint{{Key: corev1.TaintNodeUnschedulable, Effect: corev1.TaintEffectNoSchedule}}
+				}),
+			)
+
+			It("the only node with RPC-with-TLS has a taint of its own -> only the other node is labeled", func() {
+				createClass("tls", true)
+				createClass("plain", false)
+				updateNode(tlsNode, func(n *corev1.Node) {
+					n.Spec.Taints = []corev1.Taint{{Key: "other", Effect: corev1.TaintEffectNoSchedule}}
+				})
+				expectResult(true, true)
+				Expect(controllerNodes()).To(ConsistOf(noTLSNode))
+			})
+
+			It("the pod of an older version does not require the label -> it is not deleted over and over", func() {
+				createClass("tls", true)
+				createClass("plain", false)
+				Expect(cl.Delete(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: controllerNamespace, Name: "csi-controller"}})).To(Succeed())
+				prepareModulePod(ctx, cl, "csi-controller", controllerNamespace, noTLSNode, controller.CSIControllerLabel)
+				expectResult(true, true)
+			})
+
+			It("a class without TLS that selects other nodes, a pending PVC -> csi-controller leaves the node", func() {
+				createClass("tls", true)
+				nfsSCConfig.nodeSelector = metav1.LabelSelector{MatchLabels: map[string]string{"project": "other"}}
+				createClass("plain", false)
+				preparePVC(ctx, cl, testNamespace, "pvc", provisionerNFS, corev1.ClaimPending)
+				expectResult(false, false)
+			})
+
+			It("only classes without TLS -> the label of the node changes nothing", func() {
+				createClass("plain", false)
+				expectResult(true, true)
+				Expect(controllerNodes()).To(ConsistOf(tlsNode, noTLSNode))
+			})
+
+			It("a snapshot of a volume without TLS is being taken -> csi-controller stays until it is ready", func() {
+				createClass("tls", true)
+				createClass("plain", false)
+				createSnapshot("pv", "nfsvers=4.2")
+				expectResult(true, true)
+				Expect(controllerNodes()).To(ConsistOf(tlsNode, noTLSNode))
+				snapshot := &snapshotv1.VolumeSnapshot{}
+				Expect(cl.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "snapshot"}, snapshot)).To(Succeed())
+				snapshot.Status = &snapshotv1.VolumeSnapshotStatus{ReadyToUse: ptr.To(true)}
+				Expect(cl.Update(ctx, snapshot)).To(Succeed())
+				expectResult(true, false)
+			})
+
+			It("a snapshot of a static volume without TLS is being taken -> csi-controller stays", func() {
+				createClass("tls", true)
+				createClass("plain", false)
+				createSnapshot("pv")
+				pvc := &corev1.PersistentVolumeClaim{}
+				Expect(cl.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "pvc"}, pvc)).To(Succeed())
+				pvc.Annotations = nil
+				Expect(cl.Update(ctx, pvc)).To(Succeed())
+				expectResult(true, true)
+			})
+
+			It("the source of a snapshot does not exist -> csi-controller leaves", func() {
+				createClass("tls", true)
+				createClass("plain", false)
+				createSnapshot("")
+				Expect(cl.Delete(ctx, generatePVC(testNamespace, "pvc", provisionerNFS, corev1.ClaimPending))).To(Succeed())
+				expectResult(true, false)
+			})
+
+			DescribeTable("a snapshot that cannot be taken on the node -> csi-controller leaves",
+				func(volumeName string, mountOptions ...string) {
+					createClass("tls", true)
+					createClass("plain", false)
+					createSnapshot(volumeName, mountOptions...)
+					expectResult(true, false)
+				},
+				Entry("of a volume with TLS", "pv", "nfsvers=4.2", "xprtsec=tls"),
+				Entry("of a volume with mTLS", "pv", "xprtsec=mtls"),
+				Entry("of a volume that is not created yet", ""),
+			)
+		})
+
 		It("Scenario 10: Node not matching selector, not the controller, but has a pod with NFS PVC -> do not remove label, csi-nfs-node remains", func() {
 			nfsSCConfig.nodeSelector = metav1.LabelSelector{
 				MatchLabels: map[string]string{"project": "test-10"},

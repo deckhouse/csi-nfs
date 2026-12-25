@@ -35,8 +35,8 @@ Other CSI modules of Deckhouse split the storage system into a connection resour
 
 The role of `dataPlane.nodeSelector` of a connection is played by the [`workloadNodes.nodeSelector`](./cr.html#nfsstorageclass-v1alpha1-spec-workloadnodes) parameter of the class:
 
-- `csi-node` runs on the nodes that match the selector of at least one class. If any class has no selector, `csi-node` runs on all Linux nodes.
-- A pod with NFS volumes is scheduled only to the nodes that match the selectors of the classes of all its NFS volumes; a class without a selector admits any Linux node. The module's scheduler extender applies this rule, with both `matchLabels` and `matchExpressions`, and is enabled while at least one class has `workloadNodes`.
+- `csi-node` runs on the nodes that match the selector of at least one class. A class without a selector matches all Linux nodes, and with TLS, all Linux nodes that support RPC-with-TLS.
+- A pod with NFS volumes is scheduled only to the nodes that match the selectors of the classes of all its NFS volumes; a class without a selector admits any Linux node. A class with TLS also excludes the [nodes without RPC-with-TLS support](#which-operating-systems-and-kernels-support-rpc-with-tls). The module's scheduler extender applies this rule, with both `matchLabels` and `matchExpressions`, and is enabled while at least one class has `workloadNodes`, or while there is a class with TLS and a node that does not support it.
 - If the scheduler extender does not respond, the scheduler places the pod without it, and the pod can land on a node outside the selector; if `csi-node` does not run on that node, the volume does not mount there.
 
 ## Is it possible to change the parameters of an NFS server for already created PVs?
@@ -271,13 +271,13 @@ The table lists the [supported operating systems](/products/kubernetes-platform/
 |---|---|---|---|
 | RED OS 7.3 | 6.1.52-1.el7.3 | not checked | the kernel is older than 6.5, the options were not checked |
 | RED OS 8 | 6.6.26-1.red80 and 6.12.87-2.red80 | yes | the tls and mtls e2e tests of the module run on a RED OS node; the `CONFIG_NET_HANDSHAKE=y` option is shown for kernel 6.6.76 in [Examples](./examples.html) |
-| Astra Linux (1.7 and 1.8) | 6.1.141-1-generic | no | the kernel has no `CONFIG_NET_HANDSHAKE`: the `net-handshake-checker` init container of the module fails in the CI of the module |
+| Astra Linux (1.7 and 1.8) | 6.1.141-1-generic | no | the kernel has no `CONFIG_NET_HANDSHAKE`, as a check in the CI of the module showed |
 | Astra Linux (1.7 and 1.8) | 6.12.95-1-generic | not checked | the options were not checked |
 | ALT | 6.12.115-6.12-alt0.c10f.2 | yes | the tls and mtls e2e tests of the module run on an ALT node |
 | Rocky Linux 9 | 5.14.0-570.17.1.el9_6 | yes | the tls and mtls e2e tests of the module run on a Rocky Linux 9.6 node; the kernel is older than 6.5 but has the `CONFIG_NET_HANDSHAKE=y` option |
 | Ubuntu 22.04 | 5.15.0-105-generic | no | the kernel is older than 6.5; the e2e tests of the module state that tls and mtls cannot work on the 22.04 image |
 | Ubuntu 24.04 | 6.8.0-124-generic | yes | the tls and mtls e2e tests of the module run on Ubuntu 24.04 |
-| Debian 12 | 6.1.0-37-cloud-amd64 | no | the kernel has no `CONFIG_NET_HANDSHAKE`: the `net-handshake-checker` init container of the module fails in the CI of the module |
+| Debian 12 | 6.1.0-37-cloud-amd64 | no | the kernel has no `CONFIG_NET_HANDSHAKE`, as a check in the CI of the module showed |
 
 Kernels delivered through additional repositories (for example, HWE kernels of Ubuntu or backports of Debian) were not checked.
 
@@ -302,7 +302,26 @@ If the `/boot/config-*` file is missing, use the kernel configuration exposed by
 zcat /proc/config.gz | grep -E '^CONFIG_(TLS|NET_HANDSHAKE)='
 ```
 
-If the options are missing, the `net-handshake-checker` init container of the `csi-nfs` pods on this node fails and the pods do not start. Install a kernel that has both options, or use an NFSStorageClass without RPC-with-TLS.
+If the options are missing, install a kernel that has both of them, or use an NFSStorageClass without RPC-with-TLS.
+
+The `storage-foundation` module sets the `storage.deckhouse.io/tls-handshake=unsupported` label on a node whose kernel cannot serve RPC-with-TLS:
+
+```shell
+d8 k get nodes -l storage.deckhouse.io/tls-handshake=unsupported
+```
+
+The module takes this label into account for the classes with `connection.tls` or `connection.mtls`:
+
+- A pod with a volume of such a class is not scheduled to a labeled node.
+- `csi-controller` does not run on a labeled node while there is a class with TLS, even if there are classes without TLS too. It creates the volumes of all classes from the other nodes. To choose these nodes, the module sets the `storage.deckhouse.io/csi-nfs-controller-node` label on them.
+- A labeled node still serves the classes without TLS. If all classes use TLS, the `csi-nfs` pods do not run on it.
+
+Limitations:
+
+- `csi-controller` stays on a labeled node while a snapshot of a volume without TLS is being taken, and leaves the node after that.
+- If only one unlabeled node is left for `csi-controller`, it runs with one replica there even in a cluster with high availability.
+- If there are classes without TLS and no unlabeled node that the classes allow can take the pod (the node is not `Ready`, is cordoned, or has a taint that `csi-controller` does not tolerate), `csi-controller` runs on a labeled node. Volumes without TLS are created there, volumes with TLS are not.
+- If all classes use TLS and all nodes that they allow are labeled, `csi-controller` has nowhere to run, and volumes are not created.
 
 ## Where do rpcbind and rpc.statd on a node come from?
 

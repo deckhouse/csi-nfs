@@ -246,7 +246,7 @@ type NFSStorageClassWorkloadNodes struct {
 	//
 	// Combines simple label matches and advanced matching expressions.
 	//
-	// If this parameter is omitted, NFS shares can be mounted on any node in the cluster running the Linux OS.
+	// If this parameter is omitted, NFS shares can be mounted on any node in the cluster running the Linux OS. With `connection.tls` or `connection.mtls`, the nodes whose kernel does not support RPC-with-TLS are always excluded.
 	// +optional
 	// +crd-enricher:raw:minProperties=1
 	// +crd-enricher:raw:properties.matchLabels.description="A map of labels that must match exactly with the labels of a node.\n\nNodes that do not match any of the specified labels will be excluded."

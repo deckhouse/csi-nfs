@@ -18,124 +18,72 @@ package schedulerextenderenabler
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/deckhouse/module-sdk/pkg"
 	"github.com/deckhouse/module-sdk/pkg/registry"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/deckhouse/csi-nfs/api/v1alpha1"
 	"github.com/deckhouse/csi-nfs/hooks/go/consts"
 )
 
 const (
-	NFSStorageClassSnapshotName = "nfs-storage-classes"
+	NFSStorageClassSnapshotName    = "nfs-storage-classes"
+	tlsUnsupportedNodeSnapshotName = "tls-unsupported-nodes"
 )
 
-var (
-	_ = registry.RegisterFunc(
-		&pkg.HookConfig{
-			Kubernetes: []pkg.KubernetesConfig{
-				{
-					Name:                         NFSStorageClassSnapshotName,
-					APIVersion:                   "storage.deckhouse.io/v1alpha1",
-					Kind:                         "NFSStorageClass",
-					ExecuteHookOnEvents:          ptr(true),
-					ExecuteHookOnSynchronization: ptr(true),
-					JqFilter:                     ".spec.workloadNodes",
-					AllowFailure:                 ptr(true),
-				},
-			},
-			Settings: &pkg.HookConfigSettings{
-				ExecutionMinInterval: time.Second * 3,
-				ExecutionBurst:       1,
-			},
-			Queue: fmt.Sprintf("modules/%s", consts.ModuleName),
+var hookConfig = &pkg.HookConfig{
+	Kubernetes: []pkg.KubernetesConfig{
+		{
+			Name:                         NFSStorageClassSnapshotName,
+			APIVersion:                   "storage.deckhouse.io/v1alpha1",
+			Kind:                         "NFSStorageClass",
+			ExecuteHookOnEvents:          ptr(true),
+			ExecuteHookOnSynchronization: ptr(true),
+			JqFilter:                     `{"nodeSelector": .spec.workloadNodes.nodeSelector, "tls": ((.spec.connection.tls // false) or (.spec.connection.mtls // false))}`,
+			AllowFailure:                 ptr(true),
 		},
-		mainHook,
-	)
-)
+		{
+			Name:                         tlsUnsupportedNodeSnapshotName,
+			APIVersion:                   "v1",
+			Kind:                         "Node",
+			LabelSelector:                &metav1.LabelSelector{MatchLabels: map[string]string{v1alpha1.TLSHandshakeNodeLabelKey: v1alpha1.TLSHandshakeUnsupported}},
+			ExecuteHookOnEvents:          ptr(true),
+			ExecuteHookOnSynchronization: ptr(true),
+			JqFilter:                     ".metadata.name",
+			AllowFailure:                 ptr(true),
+		},
+	},
+	Settings: &pkg.HookConfigSettings{
+		ExecutionMinInterval: time.Second * 3,
+		ExecutionBurst:       1,
+	},
+	Queue: fmt.Sprintf("modules/%s", consts.ModuleName),
+}
 
-func mainHook(ctx context.Context, input *pkg.HookInput) error {
-	fmt.Println("Scheduler extender enabler hook started")
+var _ = registry.RegisterFunc(hookConfig, mainHook)
+
+type storageClass struct {
+	NodeSelector *metav1.LabelSelector `json:"nodeSelector"`
+	TLS          bool                  `json:"tls"`
+}
+
+// The extender keeps the pods off the nodes a class does not allow, so it is needed when a class has a node selector,
+// or needs RPC-with-TLS while some nodes cannot serve it.
+func mainHook(_ context.Context, input *pkg.HookInput) error {
+	hasUnsupportedNodes := len(input.Snapshots.Get(tlsUnsupportedNodeSnapshotName)) > 0
 	shouldEnable := false
-
-	// Get snapshots using the standard approach
-	snapshots := input.Snapshots.Get(NFSStorageClassSnapshotName)
-	if len(snapshots) == 0 {
-		fmt.Println("No snapshots found")
-		// Don't return early - we need to disable the scheduler extender
-	} else {
-		fmt.Printf("Found %d snapshots\n", len(snapshots))
-
-		for i, snapshot := range snapshots {
-			fmt.Printf("Processing snapshot %d: %v\n", i, snapshot)
-
-			// Try to access the snapshot data as JSON
-			// The JqFilter extracts .spec.workloadNodes, so we should get NFSStorageClassWorkloadNodes directly
-			// If workloadNodes is not configured, the JqFilter returns null
-
-			// The snapshot contains a base64-encoded JSON string
-			// First, marshal the snapshot to get the base64 string
-			snapshotBytes, err := json.Marshal(snapshot)
-			if err != nil {
-				fmt.Printf("Error marshaling snapshot %d: %v\n", i, err)
-				continue
-			}
-
-			// Remove quotes from the JSON string to get the base64 string
-			base64Str := string(snapshotBytes[1 : len(snapshotBytes)-1])
-			fmt.Printf("Snapshot %d base64: %s\n", i, base64Str)
-
-			// Decode the base64 string
-			jsonBytes, err := base64.StdEncoding.DecodeString(base64Str)
-			if err != nil {
-				fmt.Printf("Error decoding base64 for snapshot %d: %v\n", i, err)
-				continue
-			}
-			fmt.Printf("Snapshot %d decoded JSON: %s\n", i, string(jsonBytes))
-
-			// Try to unmarshal as NFSStorageClassWorkloadNodes
-			workloadNodes := new(v1alpha1.NFSStorageClassWorkloadNodes)
-			err = json.Unmarshal(jsonBytes, workloadNodes)
-			if err != nil {
-				fmt.Printf("Error unmarshaling snapshot %d as NFSStorageClassWorkloadNodes: %v\n", i, err)
-				continue
-			}
-
-			fmt.Printf("Successfully unmarshaled workload nodes: %+v\n", workloadNodes)
-
-			// Check if NodeSelector is configured
-			if workloadNodes.NodeSelector == nil {
-				fmt.Println("nodeSelector is nil")
-				continue
-			}
-
-			// Check if NodeSelector has any actual selectors
-			if workloadNodes.NodeSelector.MatchLabels == nil && workloadNodes.NodeSelector.MatchExpressions == nil {
-				fmt.Println("nodeSelector has no matchLabels or matchExpressions")
-				continue
-			}
-
-			fmt.Printf("Found valid nodeSelector: %+v\n", workloadNodes.NodeSelector)
-			fmt.Println("NodeSelector is not empty. Should enable scheduler extender")
-			shouldEnable = true
-			break
+	for _, snapshot := range input.Snapshots.Get(NFSStorageClassSnapshotName) {
+		var class storageClass
+		if err := snapshot.UnmarshalTo(&class); err != nil {
+			return fmt.Errorf("reading the snapshot of an NFSStorageClass: %w", err)
 		}
+		hasSelector := class.NodeSelector != nil && (class.NodeSelector.MatchLabels != nil || class.NodeSelector.MatchExpressions != nil)
+		shouldEnable = shouldEnable || hasSelector || (class.TLS && hasUnsupportedNodes)
 	}
-
-	enableLabel := fmt.Sprintf("%v.internal.shedulerExtenderEnabled", consts.ModuleName)
-
-	if shouldEnable {
-		fmt.Println("Enable scheduler extender")
-		input.Values.Set(enableLabel, true)
-	} else {
-		fmt.Println("Disable scheduler extender")
-		input.Values.Set(enableLabel, false)
-	}
-
+	input.Values.Set(fmt.Sprintf("%v.internal.shedulerExtenderEnabled", consts.ModuleName), shouldEnable)
 	return nil
 }
 

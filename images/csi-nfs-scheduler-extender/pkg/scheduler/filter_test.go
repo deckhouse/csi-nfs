@@ -198,6 +198,36 @@ var _ = Describe("Filter tests", func() {
 			checkFilter(ctx, cl, log, podWithAny, nodeNames, []string{"matching-node", "linux-node"}, []string{"non-linux-node"})
 		})
 
+		It("Scenario 2d: a class with TLS excludes the nodes that cannot serve RPC-with-TLS, a class without TLS does not", func() {
+			nfsSCConfig.Name = "test-nfs-sc-plain"
+			plain := generateNFSStorageClass(nfsSCConfig)
+			Expect(cl.Create(ctx, plain)).To(Succeed())
+			nfsSCConfig.Name = "test-nfs-sc-tls"
+			nfsSCConfig.tls = true
+			tls := generateNFSStorageClass(nfsSCConfig)
+			Expect(cl.Create(ctx, tls)).To(Succeed())
+			nfsSCConfig.Name = "test-nfs-sc-tls-selected"
+			nfsSCConfig.nodeSelector = metav1.LabelSelector{MatchLabels: map[string]string{"project": "test-1"}}
+			tlsSelected := generateNFSStorageClass(nfsSCConfig)
+			Expect(cl.Create(ctx, tlsSelected)).To(Succeed())
+
+			prepareNode(ctx, cl, "node", map[string]string{"kubernetes.io/os": "linux", "project": "test-1"})
+			prepareNode(ctx, cl, "other-node", map[string]string{"kubernetes.io/os": "linux"})
+			prepareNode(ctx, cl, "no-tls-node", map[string]string{"kubernetes.io/os": "linux", "project": "test-1", "storage.deckhouse.io/tls-handshake": "unsupported"})
+			nodeNames := []string{"node", "other-node", "no-tls-node"}
+
+			for _, class := range []string{plain.Name, tls.Name, tlsSelected.Name} {
+				preparePVC(ctx, cl, testNamespace, "pvc-"+class, class, provisionerNFS)
+			}
+			podPlain := preparePodWithVolumes(ctx, cl, testNamespace, "pod-plain", []string{"pvc-" + plain.Name})
+			podTLS := preparePodWithVolumes(ctx, cl, testNamespace, "pod-tls", []string{"pvc-" + plain.Name, "pvc-" + tls.Name})
+			podTLSSelected := preparePodWithVolumes(ctx, cl, testNamespace, "pod-tls-selected", []string{"pvc-" + tlsSelected.Name})
+
+			checkFilter(ctx, cl, log, podPlain, nodeNames, nodeNames, []string{})
+			checkFilter(ctx, cl, log, podTLS, nodeNames, []string{"node", "other-node"}, []string{"no-tls-node"})
+			checkFilter(ctx, cl, log, podTLSSelected, nodeNames, []string{"node"}, []string{"other-node", "no-tls-node"})
+		})
+
 		It("Scenario 3: Exist several NFSStorageClasses with different nodeSelectors; pods should be scheduled on nodes matching all selectors at once for all their PVCs", func() {
 			nfsSCConfig.Name = "test-nfs-sc-1"
 			nfsSCConfig.nodeSelector = metav1.LabelSelector{
@@ -367,6 +397,7 @@ type NFSStorageClassConfig struct {
 	ReclaimPolicy     string
 	VolumeBindingMode string
 	nodeSelector      metav1.LabelSelector
+	tls               bool
 }
 
 func generateNFSStorageClass(cfg NFSStorageClassConfig) *v1alpha1.NFSStorageClass {
@@ -376,6 +407,7 @@ func generateNFSStorageClass(cfg NFSStorageClassConfig) *v1alpha1.NFSStorageClas
 		Host:       cfg.Host,
 		Share:      cfg.Share,
 		NFSVersion: cfg.NFSVersion,
+		Tls:        cfg.tls,
 	}
 	nfsStorageClass.Spec.MountOptions = &v1alpha1.NFSStorageClassMountOptions{
 		MountMode:       cfg.MountMode,
