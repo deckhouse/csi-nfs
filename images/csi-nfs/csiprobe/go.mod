@@ -3,7 +3,7 @@ module github.com/deckhouse/csi-nfs/images/csi-nfs/csiprobe
 go 1.27.5
 
 require (
-	github.com/container-storage-interface/spec v1.11.0
+	github.com/container-storage-interface/spec v1.14.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )
