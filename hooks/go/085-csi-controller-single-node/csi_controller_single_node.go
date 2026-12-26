@@ -43,7 +43,7 @@ var hookConfig = &pkg.HookConfig{
 			LabelSelector:                &metav1.LabelSelector{MatchLabels: map[string]string{controllerNodeLabelKey: ""}},
 			ExecuteHookOnEvents:          ptr(true),
 			ExecuteHookOnSynchronization: ptr(true),
-			JqFilter:                     ".metadata.name",
+			JqFilter:                     `((.spec.unschedulable // false) | not) and any(.status.conditions[]?; .type == "Ready" and .status == "True")`,
 			AllowFailure:                 ptr(true),
 		},
 	},
@@ -56,10 +56,26 @@ var hookConfig = &pkg.HookConfig{
 
 var _ = registry.RegisterFunc(hookConfig, mainHook)
 
-// Two replicas of csi-controller cannot share a node. If only one node may run it, the second replica stays Pending,
-// and a rolling update never finishes: it may not stop the only running replica, which occupies the node.
+// Two replicas of csi-controller cannot share a node.
+//
+// If only one node may run it, it has one replica, or the second one would stay Pending.
+//
+// If two nodes may, but only one can take a pod now, a rolling update never finishes: it may not stop the last running
+// replica, which occupies that node. Then the update may stop both. The number of replicas stays: with one replica left,
+// it could be the one on the cordoned node, and nothing would move it when that node fails.
 func mainHook(_ context.Context, input *pkg.HookInput) error {
-	input.Values.Set(consts.ModuleName+".internal.csiControllerSingleNode", len(input.Snapshots.Get(nodeSnapshotName)) == 1)
+	nodes, available := input.Snapshots.Get(nodeSnapshotName), 0
+	for _, node := range nodes {
+		var ok bool
+		if err := node.UnmarshalTo(&ok); err != nil {
+			return fmt.Errorf("reading the snapshot of a node: %w", err)
+		}
+		if ok {
+			available++
+		}
+	}
+	input.Values.Set(consts.ModuleName+".internal.csiControllerSingleNode", len(nodes) == 1)
+	input.Values.Set(consts.ModuleName+".internal.csiControllerLacksNodes", len(nodes) > 1 && available < 2)
 	return nil
 }
 

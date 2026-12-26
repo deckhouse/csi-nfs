@@ -97,6 +97,11 @@ properties:
         default: false
         description: |
           Set by a hook when only one node may run csi-controller. It then has one replica, because two replicas cannot share a node.
+      csiControllerLacksNodes:
+        type: boolean
+        default: false
+        description: |
+          Set by a hook when several nodes may run csi-controller, but fewer than two can take a pod now. An update may then stop both replicas, or it would never finish.
       storageClassLabelIgnoredPrefixesSystem:
         type: array
         description: |

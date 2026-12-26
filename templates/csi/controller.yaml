@@ -158,7 +158,7 @@ storage.deckhouse.io/csi-nfs-controller-node: ""
 {{- $_ := set $csiControllerConfig "snapshotterTimeout" "1200s" }}
 {{- $_ := set $csiControllerConfig "extraCreateMetadataEnabled" true }}
 {{- $_ := set $csiControllerConfig "controllerLivenessProbeCmd" (list "/csiprobe") }}
-{{- $_ := set $csiControllerConfig "csiControllerHaMode" (not .Values.csiNfs.internal.csiControllerSingleNode) }}
+{{- $_ := set $csiControllerConfig "csiControllerHaMode" true }}
 {{- $_ := set $csiControllerConfig "attacherEnabled" false }}
 {{- $_ := set $csiControllerConfig "forceCsiControllerPrivilegedContainer" true }}
 {{- $_ := set $csiControllerConfig "securityPolicyExceptionEnabled" true }}
@@ -171,7 +171,14 @@ storage.deckhouse.io/csi-nfs-controller-node: ""
 {{- $_ := set $csiControllerConfig "additionalContainers" (include "csi_controller_additional_containers" . | fromYamlArray) }}
 {{- $_ := set $csiControllerConfig "additionalControllerVPA" (include "csi_controller_additional_vpa" . | fromYamlArray) }}
 
-{{- include "helm_lib_csi_controller_manifests" (list . $csiControllerConfig) }}
+{{- $csiControllerManifests := include "helm_lib_csi_controller_manifests" (list . $csiControllerConfig) }}
+{{- /* Only replicas and strategy change: a change of the pod template would restart csi-controller each time a node comes or goes. */}}
+{{- if .Values.csiNfs.internal.csiControllerSingleNode }}
+{{- $csiControllerManifests = regexReplaceAll "(?m)^  replicas: 2$" $csiControllerManifests "  replicas: 1" }}
+{{- else if .Values.csiNfs.internal.csiControllerLacksNodes }}
+{{- $csiControllerManifests = regexReplaceAll "(?m)^      maxUnavailable: 1$" $csiControllerManifests "      maxUnavailable: 2" }}
+{{- end }}
+{{ $csiControllerManifests }}
 
 
 ###

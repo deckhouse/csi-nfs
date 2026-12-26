@@ -32,18 +32,28 @@ metadata:
   name: other
   labels: {storage.deckhouse.io/csi-nfs-node: ""}
 `
-	for count, want := range map[int]bool{0: false, 1: true, 2: false} {
-		t.Run(fmt.Sprintf("%d nodes", count), func(t *testing.T) {
+	const (
+		ready    = `{status: {conditions: [{type: Ready, status: "True"}]}}`
+		cordoned = `{spec: {unschedulable: true}, status: {conditions: [{type: Ready, status: "True"}]}}`
+		notReady = `{status: {conditions: [{type: Ready, status: Unknown}]}}`
+	)
+	for name, tt := range map[string]struct {
+		nodes  []string
+		single bool
+		lacks  bool
+	}{
+		"not labelled yet":        {nil, false, false},
+		"one":                     {[]string{ready}, true, false},
+		"one, and it is cordoned": {[]string{cordoned}, true, false},
+		"two":                     {[]string{ready, ready}, false, false},
+		"two, one cordoned":       {[]string{ready, cordoned}, false, true},
+		"two, one not ready":      {[]string{ready, notReady}, false, true},
+		"three, one cordoned":     {[]string{ready, ready, cordoned}, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
 			state := otherNode
-			for i := range count {
-				state += fmt.Sprintf(`
----
-apiVersion: v1
-kind: Node
-metadata:
-  name: node-%d
-  labels: {%s: ""}
-`, i, controllerNodeLabelKey)
+			for i, node := range tt.nodes {
+				state += fmt.Sprintf("\n---\n{apiVersion: v1, kind: Node, metadata: {name: node-%d, labels: {%s: \"\"}}, %s\n", i, controllerNodeLabelKey, node[1:])
 			}
 			hec := framework.NewHookExecutionConfig(t, hookConfig, mainHook, framework.WithInitialValues(`{"csiNfs":{"internal":{}}}`))
 			hec.KubeStateSet(state)
@@ -51,9 +61,10 @@ metadata:
 			if err := hec.HookError(); err != nil {
 				t.Fatal(err)
 			}
-			got := hec.ValuesGet("csiNfs.internal.csiControllerSingleNode")
-			if !got.Exists() || got.Bool() != want {
-				t.Fatalf("want %v, got %s", want, got.Raw)
+			for value, want := range map[string]bool{"csiControllerSingleNode": tt.single, "csiControllerLacksNodes": tt.lacks} {
+				if got := hec.ValuesGet("csiNfs.internal." + value); !got.Exists() || got.Bool() != want {
+					t.Errorf("%s: want %v, got %s", value, want, got.Raw)
+				}
 			}
 		})
 	}
