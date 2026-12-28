@@ -31,6 +31,7 @@ spec:
 
     if [ "$is_csi_nfs_node" == "false" ]; then
       bb-log-info "This node is not a CSI NFS node. Skipping installation rpcbind and nfs-utils."
+      {{- include "csi_nfs_watch_node_label" . | nindent 4 }}
       exit 0
     fi
 
@@ -80,4 +81,6 @@ spec:
     if host_has rpc.statd; then
       systemctl start rpc-statd.service
     fi
+
+    {{- include "csi_nfs_unwatch_node_label" . | nindent 4 }}
 {{- end }}

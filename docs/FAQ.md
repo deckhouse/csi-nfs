@@ -333,6 +333,8 @@ What the module wants from a node is narrower than it looks. The `csi-nfs` conta
 
 On every node it serves — those carrying `storage.deckhouse.io/csi-nfs-node` — bashible pulls the module's package image `nfs-tools` from the module's registry, unpacks it and runs its install script. A node in a closed environment with no route to the distribution's repositories is therefore set up the same way as any other.
 
+Bashible configures a node only when its configuration changes, and the label is not a part of it. While `v3support` is enabled, a node without the label therefore checks for it once a minute with the `d8-csi-nfs-node-watch.timer` unit. Once the node gets the label, for example after a change of `workloadNodes`, the unit makes bashible configure this node again, and the CSI node Pod starts within a few minutes. The unit is then removed from the node.
+
 The script decides for each daemon separately, because they come from different packages — `rpcbind` from rpcbind, `rpc.statd` from `nfs-common`/`nfs-utils`. A daemon the host already has stays the host's: the portmapper is a host-wide service, everything else on the node that speaks RPC expects the distribution's one, and while it is there the module does not interfere. A daemon the host lacks lands under `/var/lib/deckhouse/sds/csi-nfs`, every binary is started through its own dynamic loader with its own library path, and a unit of the module's comes up for it:
 
 ```shell
