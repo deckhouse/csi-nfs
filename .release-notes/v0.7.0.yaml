@@ -1,0 +1,25 @@
+date: "2026-12-28"
+summary: "NFSv3 volumes now work on Deckhouse Engine nodes, and the module requires storage-foundation v1.4.0 or newer."
+
+highlights:
+  - "With `v3support` enabled, Deckhouse Engine nodes receive the `rpcbind` and `rpc.statd` daemons, so NFSv3 volumes and their file locks work there."
+  - "The module requires `storage-foundation` v1.4.0 or newer, in clusters without Deckhouse Engine nodes too."
+
+new_features:
+  - "The module supports NFSv3 on Deckhouse Engine nodes. With `v3support` enabled, it puts the `storage.deckhouse.io/csi-nfs-v3` label on the nodes it serves, and `storage-foundation` delivers `rpcbind` and `rpc.statd` to the labeled Deckhouse Engine nodes as a signed system extension. Before, the Pods of the module on such nodes waited for `rpcbind` forever, and volumes of other NFS versions did not mount there either. Nodes of other operating systems get the label too, but it changes nothing for them."
+  - "After `v3support` is disabled, the label and the daemons stay on a node while a Pod there uses an NFS volume, so mounted NFSv3 volumes and their locks keep working. When the module is disabled, the label and the daemons stay until the label is removed by hand."
+
+fixes:
+  - "In a high-availability cluster where only two nodes can run `csi-controller` and one of them is cordoned or not ready, an update of the module now replaces `csi-controller` on the other node. Before, the update waited until the node was available again. During such an update both replicas may stop at once, so creating and deleting volumes pauses until the new one starts; mounted volumes are not affected. The second replica starts when the node is available again."
+  - "`csi-controller` no longer restarts each time the number of nodes that can run it changes between one and several."
+
+breaking:
+  - "`storage-foundation` v1.4.0 or newer is required (v1.2.1 before)."
+
+upgrade_notes:
+  - "Update `storage-foundation` to v1.4.0 or newer before this module: with an older version the module is not updated."
+  - "If you disable the module in a cluster with Deckhouse Engine nodes and no Pod uses NFSv3 volumes any more, remove the label by hand: `d8 k label nodes -l storage.deckhouse.io/csi-nfs-v3 storage.deckhouse.io/csi-nfs-v3-`."
+  - "If only one node can run `csi-controller` in a high-availability cluster, `csi-controller` may restart once during the upgrade."
+
+docs:
+  - "The FAQ describes how the NFSv3 daemons get to Deckhouse Engine nodes, how to check the delivery and how to remove the label."
